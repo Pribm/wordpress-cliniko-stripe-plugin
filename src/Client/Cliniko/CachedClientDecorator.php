@@ -9,18 +9,23 @@ class CachedClientDecorator implements ApiClientInterface
 {
     protected ApiClientInterface $client;
     protected int $ttl;
+    private string $cacheKeyPrefix;
+    private ?string $persistentCacheRevision;
 
-    public function __construct(ApiClientInterface $client, int $ttl = 300)
+    public function __construct(ApiClientInterface $client, int $ttl = 300, ?string $persistentCacheGroup = null)
     {
         $this->client = $client;
         $this->ttl = $ttl;
+        $this->cacheKeyPrefix = $persistentCacheGroup ?? 'cliniko_api';
+        $this->persistentCacheRevision = $persistentCacheGroup === null
+            ? null
+            : (string) get_option($persistentCacheGroup . '_revision', 'initial');
     }
 
     public function get(string $url): ClientResponse
     {
-        $cacheKey = 'cliniko_api_' . md5('GET_' . $url);
-
-        $cached = get_transient($cacheKey);
+        $cacheKey = $this->cacheKey($url);
+        $cached = $this->readCacheValue($cacheKey);
 
         if ($cached !== false) {
 
@@ -38,7 +43,7 @@ class CachedClientDecorator implements ApiClientInterface
 
     public function refresh(string $url): ClientResponse
     {
-        $cacheKey = 'cliniko_api_' . md5('GET_' . $url);
+        $cacheKey = $this->cacheKey($url);
 
         // Force real API call
         $response = $this->client->get($url);
@@ -52,7 +57,11 @@ class CachedClientDecorator implements ApiClientInterface
 
     public function invalidate(string $url): void
     {
-        $cacheKey = 'cliniko_api_' . md5('GET_' . $url);
+        $cacheKey = $this->cacheKey($url);
+        if ($this->persistentCacheRevision !== null) {
+            delete_option($cacheKey);
+            return;
+        }
         delete_transient($cacheKey);
     }
 
@@ -74,14 +83,40 @@ class CachedClientDecorator implements ApiClientInterface
         return $this->client->patch($url, $data);
     }
 
+    private function cacheKey(string $url): string
+    {
+        return $this->cacheKeyPrefix . '_' . md5('GET_' . $url);
+    }
+
+    private function readCacheValue(string $cacheKey): mixed
+    {
+        if ($this->persistentCacheRevision === null) {
+            return get_transient($cacheKey);
+        }
+
+        $entry = get_option($cacheKey);
+        if (is_array($entry) && ($entry['revision'] ?? null) === $this->persistentCacheRevision) {
+            return $entry['data'] ?? false;
+        }
+        return false;
+    }
+
     /**
-     * Persist value in transient storage.
-     * ttl <= 0 means persistent cache (manual invalidation), stored with autoload disabled.
+     * Persistent groups use non-autoloaded options and invalidate by revision.
+     * Other callers keep their existing transient TTL behavior.
      *
      * @param mixed $value
      */
     private function storeCacheValue(string $cacheKey, $value): void
     {
+        if ($this->persistentCacheRevision !== null) {
+            update_option($cacheKey, [
+                'revision' => $this->persistentCacheRevision,
+                'data' => $value,
+            ], false);
+            return;
+        }
+
         if ($this->ttl > 0) {
             set_transient($cacheKey, $value, $this->ttl);
             return;

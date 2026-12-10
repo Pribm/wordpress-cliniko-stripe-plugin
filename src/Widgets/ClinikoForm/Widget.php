@@ -7,8 +7,8 @@ if (!defined('ABSPATH'))
   exit;
 
 use App\Exception\ApiException;
-use App\Model\PatientFormTemplate;
 use App\Model\AppointmentType;
+use App\Service\BookingFormTemplateCache;
 use App\Service\PatientAccessTokenService;
 use App\Service\PatientCustomFieldService;
 use App\Service\PatientLinkService;
@@ -452,10 +452,12 @@ class Widget extends Widget_Base
 
     require plugin_dir_path(__FILE__) . 'controls/index.php';
     register_cliniko_form_controls($this);
+    register_returning_patient_controls($this);
     register_content_controls($this);
     register_style_controls($this);
     register_details_style_controls($this);
     register_cliniko_form_style_controls($this);
+    register_returning_patient_style_controls($this);
   }
 
   public function render()
@@ -500,6 +502,7 @@ class Widget extends Widget_Base
         $wpdb->query("DELETE FROM {$wpdb->options} WHERE option_name LIKE '_transient_cliniko_api_%'");
         $wpdb->query("DELETE FROM {$wpdb->options} WHERE option_name LIKE '_transient_timeout_cliniko_api_%'");
       }
+      BookingFormTemplateCache::invalidate();
       $GLOBALS['cliniko_cache_busted'] = true;
     }
 
@@ -577,13 +580,17 @@ class Widget extends Widget_Base
     $sections_loaded = false;
     $templateModel = null;
     try {
-      $templateModel = PatientFormTemplate::find($form_template_id, cliniko_client(true, $cliniko_cache_ttl), false);
+      $templateModel = BookingFormTemplateCache::find((string) $form_template_id);
       $sections = $templateModel ? $templateModel->getSections() : [];
       $sections_loaded = true;
     } catch (\Exception $e) {
       new ApiException($e->getMessage());
       $sections = [];
       $sections_loaded = false;
+    }
+
+    if (empty($sections) && function_exists('wpfc_exclude_current_page')) {
+      wpfc_exclude_current_page();
     }
 
     $returnPolicyConfig = null;
@@ -645,17 +652,9 @@ class Widget extends Widget_Base
 
       if ($gateway === 'stripe') {
         wp_enqueue_script(
-          'stripe-js',
-          'https://js.stripe.com/v3/',
-          [],
-          null,
-          true
-        );
-
-        wp_enqueue_script(
           'cliniko-stripe-js',
           plugin_dir_url(__FILE__) . 'assets/js/stripe.js',
-          ['jquery', 'form-handler-js', 'stripe-js'],
+          ['jquery', 'form-handler-js'],
           $stripe_asset_version,
           true
         );
@@ -754,6 +753,10 @@ class Widget extends Widget_Base
       ? (int) $settings['patient_history_access_limit']
       : 5;
     $patientHistoryAccessLimit = max(1, min(10, $patientHistoryAccessLimit));
+    $rebookingPageId = RebookingDestinations::supportsScreen($settings) ? (int) (get_queried_object_id() ?: get_the_ID()) : 0;
+    $rebookingTypeName = $rebookingPageId > 0
+      ? (string) AppointmentType::find((string) ($settings['module_id'] ?? ''), cliniko_client(true, $cliniko_cache_ttl), false)?->getName()
+      : '';
     $patientHistoryReturnUrl = '';
     if (function_exists('get_permalink')) {
       $patientHistoryReturnUrl = (string) get_permalink();
@@ -779,6 +782,7 @@ class Widget extends Widget_Base
         'border_radius' => esc_attr($settings['form_border_radius']['size'] ?? 6) . 'px',
         'is_payment_enabled' => $settings['enable_payment'],
         'module_id' => esc_attr($settings['module_id']),
+        'module_name' => $rebookingTypeName,
         'patient_form_template_id' => $form_template_id,
         // 'booking_url' => get_site_url() . '/wp-json/v1/book-cliniko',
         'payment_url' => get_site_url() . '/wp-json/v1/payments/charge',
@@ -841,6 +845,8 @@ class Widget extends Widget_Base
           'challenge_ttl' => (new PatientAccessTokenService())->challengeTtl(),
           'query_key' => PatientAccessTokenService::QUERY_PARAM_KEY,
           'hash_key' => PatientAccessTokenService::HASH_FRAGMENT_KEY,
+          'rebooking_prefill_url' => rest_url('v2/patient-access/rebooking-prefill'),
+          'rebooking_hash_key' => PatientAccessTokenService::REBOOKING_FRAGMENT_KEY,
         ],
       ]
     );
@@ -860,15 +866,15 @@ class Widget extends Widget_Base
     // Render multistep template (main form) unless headless
     // ------------------------------------------------------------
     if ($is_headless) {
+      if ($rebookingPageId > 0) {
+        RebookingScreen::render($settings, $is_editor, $rebookingPageId, (string) ($settings['module_id'] ?? ''));
+      }
       $assets_url = plugin_dir_url(__FILE__) . 'assets/';
       $assets_path = plugin_dir_path(__FILE__) . 'assets/';
       $input_masks_ver = file_exists($assets_path . 'js/input-masks.js') ? filemtime($assets_path . 'js/input-masks.js') : null;
 
       if (empty($GLOBALS['cliniko_form_assets_printed'])) {
         $GLOBALS['cliniko_form_assets_printed'] = true;
-        echo '<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/toastify-js/src/toastify.min.css" />';
-        echo '<script src="https://cdn.jsdelivr.net/npm/toastify-js"></script>';
-        echo '<script src="https://unpkg.com/imask"></script>';
         echo '<script src="' . esc_url($assets_url . 'js/input-masks.js' . ($input_masks_ver ? '?ver=' . $input_masks_ver : '')) . '"></script>';
       }
 

@@ -1,0 +1,3548 @@
+<script>
+/*
+ * ============================================================
+ * EASY SCRIPTS - CALENDAR NETWORK SCOPE
+ * ============================================================
+ * Only appointment/calendar requests are handled here.
+ * ============================================================
+ */
+(function () {
+  const ttlByKind = {
+    practitioners: 5 * 60 * 1000,
+    nextAvailableTimes: 15 * 1000,
+  };
+
+  const responseCache = new Map();
+  const originalFetch = window.fetch.bind(window);
+
+  function normalizeBaseUrl(raw) {
+    try {
+      const url = new URL(String(raw || ""), window.location.origin);
+      url.hash = "";
+      url.search = "";
+      return url.toString();
+    } catch (_) {
+      return "";
+    }
+  }
+
+  function getRequestToken() {
+    return String(window.formHandlerData?.request_token || "").trim();
+  }
+
+  function getEndpointMap() {
+    const map = new Map();
+
+    const register = (kind, raw) => {
+      const normalized = normalizeBaseUrl(raw);
+      if (normalized) map.set(normalized, kind);
+    };
+
+    register("practitioners", window.formHandlerData?.practitioners_url);
+    register("calendar", window.formHandlerData?.appointment_calendar_url);
+    register("availableTimes", window.formHandlerData?.available_times_url);
+    register("nextAvailableTimes", window.formHandlerData?.next_available_times_url);
+
+    register("practitioners", window.ClinikoHeadlessCalendar?.endpoints?.practitioners);
+    register("calendar", window.ClinikoHeadlessCalendar?.endpoints?.calendar);
+    register("availableTimes", window.ClinikoHeadlessCalendar?.endpoints?.availableTimes);
+    register("nextAvailableTimes", window.ClinikoHeadlessCalendar?.endpoints?.nextAvailableTimes);
+
+    return map;
+  }
+
+  function resolveKind(url) {
+    return getEndpointMap().get(normalizeBaseUrl(url)) || null;
+  }
+
+  function shouldCache(kind, url, method) {
+    if (method !== "GET") return false;
+    if (!kind) return false;
+    if (kind === "calendar" || kind === "availableTimes") return false;
+    if (url.searchParams.get("refresh") === "1") return false;
+    if (url.searchParams.has("_ts")) return false;
+    return true;
+  }
+
+  function getCacheKey(kind, url) {
+    return `${kind}|${url.toString()}`;
+  }
+
+  window.fetch = async function patchedFetch(input, init = {}) {
+    const requestUrl =
+      typeof input === "string" || input instanceof URL
+        ? new URL(String(input), window.location.origin)
+        : new URL(String(input.url), window.location.origin);
+
+    const method = String(
+      init.method ||
+      (typeof input === "object" && input && "method" in input
+        ? input.method
+        : "GET") ||
+      "GET"
+    ).toUpperCase();
+
+    const kind = resolveKind(requestUrl);
+    const cacheable = shouldCache(kind, requestUrl, method);
+
+    if (cacheable) {
+      const cacheKey = getCacheKey(kind, requestUrl);
+      const cached = responseCache.get(cacheKey);
+
+      if (cached && cached.expiresAt > Date.now()) {
+        return cached.response.clone();
+      }
+
+      if (cached) responseCache.delete(cacheKey);
+    }
+
+    let finalInit = { ...init };
+
+    if (kind) {
+      const token = getRequestToken();
+
+      const headers = new Headers(
+        init.headers ||
+        (typeof input === "object" && input && "headers" in input
+          ? input.headers
+          : undefined) ||
+        {}
+      );
+
+      headers.set("Accept", "application/json");
+
+      if (token) {
+        headers.set("X-ES-Request-Token", token);
+      }
+
+      finalInit.headers = headers;
+
+      if (!finalInit.credentials) {
+        finalInit.credentials = "same-origin";
+      }
+    }
+
+    const response = await originalFetch(input, finalInit);
+
+    if (cacheable && response.ok) {
+      const ttl = ttlByKind[kind] || 0;
+
+      if (ttl > 0) {
+        responseCache.set(getCacheKey(kind, requestUrl), {
+          expiresAt: Date.now() + ttl,
+          response: response.clone(),
+        });
+      }
+    }
+
+    return response;
+  };
+})();
+</script>
+
+
+<script>
+/*
+ * ============================================================
+ * EASY SCRIPTS - APPOINTMENT CALENDAR RENDERER
+ * ============================================================
+ *
+ * Brisbane time modal v4
+ *
+ * The modal uses a native HTML dialog.
+ * A document-level capture listener intercepts appointment
+ * time clicks, even when Elementor renders buttons dynamically.
+ *
+ * The original time-slot click is only replayed after confirmation.
+ *
+ * ============================================================
+ */
+(function () {
+  "use strict";
+
+  /*
+   * ============================================================
+   * BRISBANE TIME CONFIRMATION MODAL
+   * ============================================================
+   */
+
+  if (!document.getElementById("es-bt-modal-v4-style")) {
+    const style = document.createElement("style");
+    style.id = "es-bt-modal-v4-style";
+
+    style.textContent = `
+      dialog.es-bt-modal {
+        position: fixed !important;
+        inset: 0 !important;
+        width: calc(100% - 32px) !important;
+        max-width: 420px !important;
+        max-height: calc(100dvh - 32px) !important;
+        margin: auto !important;
+        padding: 0 !important;
+        border: none !important;
+        border-radius: 16px !important;
+        background: #fff !important;
+        color: #2c5848 !important;
+        box-shadow: 0 20px 70px rgba(0,0,0,.25) !important;
+        box-sizing: border-box !important;
+        overflow: auto !important;
+        font-family: inherit !important;
+        text-align: left !important;
+      }
+
+      dialog.es-bt-modal[open] {
+        display: block !important;
+        visibility: visible !important;
+        opacity: 1 !important;
+      }
+
+      dialog.es-bt-modal::backdrop {
+        background: rgba(15,35,28,.64) !important;
+        backdrop-filter: blur(3px);
+        -webkit-backdrop-filter: blur(3px);
+      }
+
+      .es-bt-modal__inner {
+        padding: 25px;
+        box-sizing: border-box;
+      }
+
+      .es-bt-modal__icon {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 43px;
+        height: 43px;
+        margin-bottom: 14px;
+        background: #d7ece4;
+        color: #2c5848;
+        border-radius: 12px;
+      }
+
+      .es-bt-modal__title {
+        margin: 0 0 12px !important;
+        padding: 0 !important;
+        font-family: inherit !important;
+        font-size: 19px !important;
+        line-height: 1.4 !important;
+        font-weight: 700 !important;
+        color: #2c5848 !important;
+      }
+
+      .es-bt-modal__time {
+        padding: 12px 14px;
+        margin-bottom: 16px;
+        border: 1px solid #b9dfd1;
+        border-radius: 10px;
+        background: #edf7f3;
+      }
+
+      .es-bt-modal__time-label {
+        display: block;
+        margin-bottom: 4px;
+        font-size: 11px;
+        font-weight: 600;
+        color: #587369;
+        text-transform: uppercase;
+        letter-spacing: .04em;
+      }
+
+      .es-bt-modal__time-value {
+        display: block;
+        font-size: 17px;
+        line-height: 1.4;
+        font-weight: 700;
+        color: #2c5848;
+      }
+
+      .es-bt-modal__text {
+        margin: 0 0 12px !important;
+        font-family: inherit !important;
+        font-size: 13px !important;
+        line-height: 1.6 !important;
+        font-weight: 400 !important;
+        color: #49665b !important;
+      }
+
+      .es-bt-modal__text strong {
+        font-weight: 700;
+        color: #2c5848;
+      }
+
+      .es-bt-modal__check {
+        display: flex !important;
+        align-items: center !important;
+        gap: 10px !important;
+        margin: 16px 0 !important;
+        padding: 15px 0 0 !important;
+        border-top: 1px solid #e2ebe6;
+        font-size: 14px;
+        font-weight: 600;
+        color: #2c5848;
+        cursor: pointer;
+      }
+
+      .es-bt-modal__check input {
+        display: inline-block !important;
+        appearance: checkbox !important;
+        -webkit-appearance: checkbox !important;
+        width: 19px !important;
+        height: 19px !important;
+        min-width: 19px !important;
+        min-height: 19px !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        flex: 0 0 19px !important;
+        accent-color: #5eb192;
+        cursor: pointer;
+      }
+
+      .es-bt-modal__actions {
+        display: flex;
+        gap: 10px;
+        width: 100%;
+      }
+
+      .es-bt-modal__button {
+        display: inline-flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        min-height: 45px !important;
+        padding: 11px 13px !important;
+        margin: 0 !important;
+        border-radius: 9px !important;
+        font-family: inherit !important;
+        font-size: 13px !important;
+        line-height: 1.3 !important;
+        font-weight: 700 !important;
+        cursor: pointer;
+      }
+
+      .es-bt-modal__cancel {
+        flex: 0 0 auto;
+        background: #f0f5f2 !important;
+        border: 1px solid #dce9e2 !important;
+        color: #2c5848 !important;
+      }
+
+      .es-bt-modal__confirm {
+        flex: 1;
+        background: #2c5848 !important;
+        border: 1px solid #2c5848 !important;
+        color: #fff !important;
+      }
+
+      .es-bt-modal__confirm:disabled {
+        background: #cbd9d3 !important;
+        border-color: #cbd9d3 !important;
+        color: #687b72 !important;
+        opacity: 1 !important;
+        cursor: not-allowed !important;
+      }
+
+      @media (max-width: 640px) {
+        .es-bt-modal__inner {
+          padding: 20px;
+        }
+
+        .es-bt-modal__title {
+          font-size: 17px !important;
+        }
+
+        .es-bt-modal__time-value {
+          font-size: 16px;
+        }
+
+        .es-bt-modal__text {
+          font-size: 12px !important;
+        }
+
+        .es-bt-modal__check {
+          font-size: 13px;
+        }
+
+        .es-bt-modal__button {
+          font-size: 12px !important;
+        }
+      }
+    `;
+
+    document.head.appendChild(style);
+  }
+
+
+  /*
+   * ============================================================
+   * DOCUMENT-LEVEL TIME SLOT INTERCEPTOR
+   * ============================================================
+   *
+   * Important: this does not depend on renderCalendar()
+   * being the function currently controlling the buttons.
+   *
+   * Runs during the capture phase before the original
+   * click handlers.
+   *
+   * ============================================================
+   */
+
+  if (!window.__esBrisbaneTimeSlotModalV4) {
+    window.__esBrisbaneTimeSlotModalV4 = true;
+
+    const replayAllowed = new WeakSet();
+    let activeDialog = null;
+
+    function formatSelectedDate(dateKey) {
+      const match = String(dateKey || "").match(
+        /^(\d{4})-(\d{2})-(\d{2})$/
+      );
+
+      if (!match) return "";
+
+      const date = new Date(
+        Number(match[1]),
+        Number(match[2]) - 1,
+        Number(match[3])
+      );
+
+      return date.toLocaleDateString("en-AU", {
+        weekday: "short",
+        day: "numeric",
+        month: "long",
+        year: "numeric"
+      });
+    }
+
+    function openBrisbaneModal(button, card) {
+      if (activeDialog) return;
+
+      const selectedTime = String(
+        button.dataset.timeLabel ||
+        button.querySelector("span")?.textContent ||
+        ""
+      ).trim();
+
+      const dateKey = String(
+        card.querySelector(".calendar-day.is-selected")
+          ?.dataset.date ||
+        ""
+      );
+
+      const formattedDate = formatSelectedDate(dateKey);
+
+      const dialog = document.createElement("dialog");
+      dialog.className = "es-bt-modal";
+
+      dialog.innerHTML = `
+        <div class="es-bt-modal__inner">
+
+          <div class="es-bt-modal__icon">
+            <svg
+              width="23"
+              height="23"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="10"></circle>
+              <path d="M12 6v6l4 2"></path>
+            </svg>
+          </div>
+
+          <h3
+            class="es-bt-modal__title"
+            id="esBtModalTitle"
+          >
+            Confirm your appointment time
+          </h3>
+
+          <div class="es-bt-modal__time">
+            <span class="es-bt-modal__time-label">
+              Your selected appointment
+            </span>
+
+            <strong class="es-bt-modal__time-value"></strong>
+          </div>
+
+          <div id="esBtModalDescription">
+            <p class="es-bt-modal__text">
+              All appointment times are based on
+              <strong>Brisbane local time.</strong>
+            </p>
+
+            <p class="es-bt-modal__text">
+              Your doctor will contact you at your selected
+              appointment time. Please consider any time
+              difference if you are outside Brisbane.
+            </p>
+          </div>
+
+          <label class="es-bt-modal__check">
+            <input type="checkbox" class="es-bt-understand">
+            <span>I understand</span>
+          </label>
+
+          <div class="es-bt-modal__actions">
+            <button
+              type="button"
+              class="es-bt-modal__button es-bt-modal__cancel"
+            >
+              Cancel
+            </button>
+
+            <button
+              type="button"
+              class="es-bt-modal__button es-bt-modal__confirm"
+              disabled
+            >
+              Confirm appointment time
+            </button>
+          </div>
+        </div>
+      `;
+
+      dialog.setAttribute("aria-labelledby", "esBtModalTitle");
+      dialog.setAttribute(
+        "aria-describedby",
+        "esBtModalDescription"
+      );
+
+      const timeValue = dialog.querySelector(
+        ".es-bt-modal__time-value"
+      );
+
+      timeValue.textContent =
+        formattedDate
+          ? `${formattedDate} at ${selectedTime}`
+          : selectedTime;
+
+      const checkbox = dialog.querySelector(
+        ".es-bt-understand"
+      );
+
+      const confirmButton = dialog.querySelector(
+        ".es-bt-modal__confirm"
+      );
+
+      const cancelButton = dialog.querySelector(
+        ".es-bt-modal__cancel"
+      );
+
+      const previousFocus = document.activeElement;
+
+      activeDialog = dialog;
+      document.body.appendChild(dialog);
+
+      function closeDialog() {
+        if (dialog.open) {
+          dialog.close();
+        }
+
+        dialog.remove();
+
+        if (activeDialog === dialog) {
+          activeDialog = null;
+        }
+
+        if (
+          previousFocus &&
+          previousFocus.isConnected &&
+          typeof previousFocus.focus === "function"
+        ) {
+          previousFocus.focus();
+        }
+      }
+
+      checkbox.addEventListener("change", () => {
+        confirmButton.disabled = !checkbox.checked;
+      });
+
+      cancelButton.addEventListener("click", () => {
+        closeDialog();
+      });
+
+      dialog.addEventListener("cancel", (event) => {
+        event.preventDefault();
+        closeDialog();
+      });
+
+      confirmButton.addEventListener("click", () => {
+        if (!checkbox.checked) return;
+
+        closeDialog();
+
+        /*
+         * Replay the ORIGINAL click only after confirmation.
+         * This means the original handler still chooses the
+         * practitioner and updates the Cliniko payload.
+         */
+        if (button.isConnected) {
+          replayAllowed.add(button);
+
+          try {
+            button.click();
+          } finally {
+            replayAllowed.delete(button);
+          }
+        }
+      });
+
+      /*
+       * Native showModal() places the dialog in the browser's
+       * top layer, avoiding Elementor z-index and overflow issues.
+       */
+      try {
+        dialog.showModal();
+      } catch (error) {
+        console.error(
+          "[ES Brisbane Modal v4] Native dialog failed:",
+          error
+        );
+
+        dialog.removeAttribute("open");
+        dialog.style.setProperty(
+          "z-index",
+          "2147483647",
+          "important"
+        );
+        dialog.style.setProperty(
+          "display",
+          "block",
+          "important"
+        );
+        dialog.style.setProperty(
+          "position",
+          "fixed",
+          "important"
+        );
+
+        dialog.setAttribute("open", "");
+      }
+
+      checkbox.focus();
+
+      console.info(
+        "[ES Brisbane Modal v4] Dialog opened for:",
+        selectedTime
+      );
+    }
+
+    document.addEventListener(
+      "click",
+      function (event) {
+        const target = event.target;
+
+        if (!(target instanceof Element)) return;
+
+        const button = target.closest(
+          ".es-stepCard--appointment .appointment-time-slot"
+        );
+
+        if (!button) return;
+
+        const card = button.closest(
+          ".es-stepCard--appointment"
+        );
+
+        if (!card) return;
+
+        /*
+         * The replayed confirmation click must reach the
+         * calendar's original event handler normally.
+         */
+        if (replayAllowed.has(button)) {
+          replayAllowed.delete(button);
+          return;
+        }
+
+        /*
+         * Block the original slot selection until the
+         * patient has acknowledged the timezone.
+         */
+        event.preventDefault();
+        event.stopImmediatePropagation();
+
+        console.info(
+          "[ES Brisbane Modal v4] Time slot intercepted:",
+          button.dataset.timeLabel
+        );
+
+        openBrisbaneModal(button, card);
+      },
+      true
+    );
+
+    console.info(
+      "[ES Brisbane Modal v4] Time-slot interceptor installed."
+    );
+  }
+
+
+  /*
+   * ============================================================
+   * ORIGINAL CALENDAR RENDERER
+   * ============================================================
+   */
+
+  window.renderCalendar = function renderCalendar({
+    state,
+    syncAppointmentRuntimeModule,
+    getCurrentModuleId,
+    buildAuthedEndpointUrl,
+    APPT_PREFETCH_TTL,
+    syncPayloadExposure,
+  } = {}) {
+
+    if (!state || !state.answers) {
+      throw new Error(
+        "[ES Calendar] renderCalendar requires the wizard state."
+      );
+    }
+
+    if (!state.answers.patient || typeof state.answers.patient !== "object") {
+      state.answers.patient = {};
+    }
+
+    if (typeof syncAppointmentRuntimeModule !== "function") {
+      throw new Error("[ES Calendar] Missing syncAppointmentRuntimeModule().");
+    }
+
+    if (typeof getCurrentModuleId !== "function") {
+      throw new Error("[ES Calendar] Missing getCurrentModuleId().");
+    }
+
+    if (typeof buildAuthedEndpointUrl !== "function") {
+      throw new Error("[ES Calendar] Missing buildAuthedEndpointUrl().");
+    }
+
+    if (typeof syncPayloadExposure !== "function") {
+      throw new Error("[ES Calendar] Missing syncPayloadExposure().");
+    }
+
+    APPT_PREFETCH_TTL = APPT_PREFETCH_TTL || {
+      practitioners: 5 * 60 * 1000
+    };
+
+    const card = document.createElement("div");
+    card.className = "es-stepCard es-stepCard--appointment";
+
+    if (!document.getElementById("es-appt-slot-badge-style")) {
+      const st = document.createElement("style");
+
+      st.id = "es-appt-slot-badge-style";
+
+      st.textContent = `
+        .es-shellWrap .appointment-time-slot {
+          display: inline-flex;
+          align-items: center;
+          gap: 8px;
+        }
+
+        .es-shellWrap .es-slotBadge {
+          font-size: 12px;
+          line-height: 1;
+          padding: 6px 8px;
+          border-radius: 999px;
+          border: 1px solid rgba(31, 44, 59, 0.14);
+          background: color-mix(
+            in srgb,
+            var(--es-accent) 55%,
+            white 45%
+          );
+          color: var(--es-primary-dark, #1f4c3b);
+          font-weight: 700;
+          white-space: nowrap;
+        }
+      `;
+
+      document.head.appendChild(st);
+    }
+
+    const body = document.createElement("div");
+    body.className = "es-stepBody";
+
+    body.innerHTML = `
+      <div class="es-apptNotice">
+        If needed, we may contact you for additional details.
+        Please select an appointment time that suits you.
+      </div>
+
+      <div
+        class="appointment-selection es-apptLayout"
+        data-es-appt-layout
+      >
+        <div
+          class="appointment-calendar es-apptLeft"
+          data-es-appt-panel="calendar"
+        >
+          <div class="appointment-calendar__header">
+            <div class="appointment-calendar__nav">
+              <button
+                type="button"
+                id="esCalendarPrev"
+                class="calendar-nav calendar-nav--prev"
+                aria-label="Previous month"
+              >
+                <i class="fa-solid fa-chevron-left"></i>
+              </button>
+
+              <div
+                class="appointment-calendar__month"
+                id="esCalendarMonthLabel"
+              >
+                Loading calendar...
+              </div>
+
+              <button
+                type="button"
+                id="esCalendarNext"
+                class="calendar-nav calendar-nav--next"
+                aria-label="Next month"
+              >
+                <i class="fa-solid fa-chevron-right"></i>
+              </button>
+            </div>
+
+            <div class="appointment-calendar__legend" aria-hidden="false">
+              <span class="calendar-legend-item">
+                <span class="calendar-legend-dot calendar-legend-dot--morning"></span>
+                Morning
+              </span>
+
+              <span class="calendar-legend-item">
+                <span class="calendar-legend-dot calendar-legend-dot--afternoon"></span>
+                Afternoon
+              </span>
+
+              <span class="calendar-legend-item">
+                <span class="calendar-legend-dot calendar-legend-dot--evening"></span>
+                Evening
+              </span>
+            </div>
+          </div>
+
+          <div class="appointment-calendar__weekdays">
+            <span>Sun</span>
+            <span>Mon</span>
+            <span>Tue</span>
+            <span>Wed</span>
+            <span>Thu</span>
+            <span>Fri</span>
+            <span>Sat</span>
+          </div>
+
+          <div
+            id="esCalendarGrid"
+            class="appointment-calendar__grid"
+            aria-live="polite"
+          ></div>
+
+          <div class="es-help" id="esCalendarHelp"></div>
+        </div>
+
+        <div
+          class="appointment-day-times es-apptRight"
+          data-es-appt-panel="times"
+        >
+          <div
+            class="appointment-day-times__title"
+            id="esTimesLabel"
+          >
+            Select a date first
+          </div>
+
+          <div
+            class="appointment-day-times__hint"
+            id="esTimesHelp"
+          >
+            Choose a date to see available times.
+          </div>
+
+          <div
+            class="appointment-day-times__placeholder"
+            id="esTimesPlaceholder"
+          >
+            <i class="fas fa-calendar-day" aria-hidden="true"></i>
+
+            <div class="appointment-day-times__placeholder-title">
+              Select a date and time
+            </div>
+
+            <div class="appointment-day-times__placeholder-text">
+              Pick a day on the calendar to view available times.
+            </div>
+          </div>
+
+          <div
+            class="appointment-day-times__loading is-hidden"
+            id="esTimesLoading"
+            aria-live="polite"
+          >
+            <span
+              class="appointment-day-times__spinner"
+              aria-hidden="true"
+            ></span>
+
+            <div class="appointment-day-times__loading-text">
+              Loading available times...
+            </div>
+          </div>
+
+          <button
+            type="button"
+            class="es-timesBack es-hidden"
+            id="esTimesBack"
+          >
+            ← Back to calendar
+          </button>
+
+          <div
+            id="esTimesGroups"
+            class="appointment-day-times__groups"
+          >
+            <div
+              class="appointment-day-times__group"
+              data-period="morning"
+            >
+              <div class="appointment-day-times__group-title">
+                Morning
+              </div>
+
+              <div
+                class="appointment-day-times__group-slots"
+                id="esTimesMorning"
+              ></div>
+            </div>
+
+            <div
+              class="appointment-day-times__group"
+              data-period="afternoon"
+            >
+              <div class="appointment-day-times__group-title">
+                Afternoon
+              </div>
+
+              <div
+                class="appointment-day-times__group-slots"
+                id="esTimesAfternoon"
+              ></div>
+            </div>
+
+            <div
+              class="appointment-day-times__group"
+              data-period="evening"
+            >
+              <div class="appointment-day-times__group-title">
+                Evening
+              </div>
+
+              <div
+                class="appointment-day-times__group-slots"
+                id="esTimesEvening"
+              ></div>
+            </div>
+          </div>
+
+          <div
+            class="appointment-day-times__empty is-hidden"
+            id="esTimesEmpty"
+          >
+            No times available.
+          </div>
+        </div>
+      </div>
+    `;
+
+    card.appendChild(body);
+
+    setTimeout(async () => {
+      const layout = card.querySelector("[data-es-appt-layout]");
+      const backBtn = card.querySelector("#esTimesBack");
+
+      const monthLabel = card.querySelector("#esCalendarMonthLabel");
+      const grid = card.querySelector("#esCalendarGrid");
+      const calHelp = card.querySelector("#esCalendarHelp");
+      const calPrevBtn = card.querySelector("#esCalendarPrev");
+      const calNextBtn = card.querySelector("#esCalendarNext");
+
+      const timesLabel = card.querySelector("#esTimesLabel");
+      const timesHelp = card.querySelector("#esTimesHelp");
+      const timesPlaceholder = card.querySelector("#esTimesPlaceholder");
+      const timesLoading = card.querySelector("#esTimesLoading");
+      const timesGroups = card.querySelector("#esTimesGroups");
+      const timesEmpty = card.querySelector("#esTimesEmpty");
+
+      const timesMorning = card.querySelector("#esTimesMorning");
+      const timesAfternoon = card.querySelector("#esTimesAfternoon");
+      const timesEvening = card.querySelector("#esTimesEvening");
+
+      if (
+        !grid ||
+        !timesGroups ||
+        !timesMorning ||
+        !timesAfternoon ||
+        !timesEvening ||
+        !layout
+      ) {
+        return;
+      }
+
+      syncAppointmentRuntimeModule(getCurrentModuleId());
+
+      if (state._apptPrewarmPromise) {
+        try {
+          await state._apptPrewarmPromise;
+        } catch (_) {}
+      }
+
+      const cal = window.ClinikoHeadlessCalendar || {};
+
+      let timesUiLoading = false;
+      let practitionerIds = [];
+      let selectFirstAvailableDateAfterReload = false;
+      let calendarLoadSequence = 0;
+
+      /*
+       * ============================================================
+       * CALENDAR MONTH BUFFER
+       * ============================================================
+       */
+
+      const CALENDAR_BUFFER_AHEAD = 2;
+      const CALENDAR_BUFFER_BEHIND = 2;
+      const CALENDAR_BUFFER_TTL = 2 * 60 * 1000;
+
+      const calendarMonthCache =
+        state._apptCalendarMonthCache instanceof Map
+          ? state._apptCalendarMonthCache
+          : new Map();
+
+      const calendarMonthPending =
+        state._apptCalendarMonthPending instanceof Map
+          ? state._apptCalendarMonthPending
+          : new Map();
+
+      state._apptCalendarMonthCache = calendarMonthCache;
+      state._apptCalendarMonthPending = calendarMonthPending;
+
+      function setHelp(el, msg) {
+        if (el) el.textContent = msg || "";
+      }
+
+      function show(el) {
+        if (el) el.classList.remove("es-hidden");
+      }
+
+      function hide(el) {
+        if (el) el.classList.add("es-hidden");
+      }
+
+      function isMobile() {
+        return window.matchMedia &&
+          window.matchMedia("(max-width: 640px)").matches;
+      }
+
+      function showPanel(which) {
+        layout.setAttribute("data-es-appt-view", which);
+
+        if (!backBtn) return;
+
+        if (isMobile() && which === "times" && !timesUiLoading) {
+          backBtn.classList.remove("es-hidden");
+        } else {
+          backBtn.classList.add("es-hidden");
+        }
+      }
+
+      function getMonthKeyFromDate(dateObj) {
+        const year = dateObj.getFullYear();
+        const month = String(dateObj.getMonth() + 1).padStart(2, "0");
+        return `${year}-${month}`;
+      }
+
+      function shiftMonthKey(monthKey, delta) {
+        if (!monthKey) return "";
+
+        const parts = monthKey.split("-");
+        if (parts.length !== 2) return "";
+
+        const year = Number(parts[0]);
+        const month = Number(parts[1]);
+
+        if (!Number.isFinite(year) || !Number.isFinite(month)) {
+          return "";
+        }
+
+        const shifted = new Date(year, month - 1 + delta, 1);
+        return getMonthKeyFromDate(shifted);
+      }
+
+      let currentMonthKey = getMonthKeyFromDate(new Date());
+
+      function getCalendarBufferWindow(centerMonthKey) {
+        const realCurrentMonth = getMonthKeyFromDate(new Date());
+        const months = [];
+
+        for (
+          let delta = -CALENDAR_BUFFER_BEHIND;
+          delta <= CALENDAR_BUFFER_AHEAD;
+          delta += 1
+        ) {
+          const monthKey = shiftMonthKey(centerMonthKey, delta);
+          if (!monthKey) continue;
+
+          if (monthKey < realCurrentMonth) continue;
+
+          months.push(monthKey);
+        }
+
+        return [...new Set(months)];
+      }
+
+      function pruneCalendarBuffer(centerMonthKey) {
+        const activeModuleId = getActiveModuleId();
+
+        if (
+          !activeModuleId ||
+          !Array.isArray(practitionerIds) ||
+          !practitionerIds.length ||
+          !centerMonthKey
+        ) {
+          return;
+        }
+
+        const keepMonths = new Set(
+          getCalendarBufferWindow(centerMonthKey)
+        );
+
+        const activePractitioners = new Set(
+          practitionerIds
+            .map((id) => String(id || "").trim())
+            .filter(Boolean)
+        );
+
+        calendarMonthCache.forEach((value, cacheKey) => {
+          const parts = String(cacheKey || "").split("|");
+          if (parts.length !== 3) return;
+
+          const [moduleId, cachedPractitionerId, cachedMonth] = parts;
+
+          if (
+            moduleId === String(activeModuleId) &&
+            activePractitioners.has(cachedPractitionerId) &&
+            !keepMonths.has(cachedMonth)
+          ) {
+            calendarMonthCache.delete(cacheKey);
+          }
+        });
+      }
+
+      async function prefetchCalendarMonthForPractitioner(
+        practitionerId,
+        monthKey,
+        reason = "buffer-prefetch"
+      ) {
+        const pid = String(practitionerId || "").trim();
+        if (!pid || !monthKey) return false;
+
+        try {
+          await fetchCalendarPayload(pid, monthKey, {
+            forceRefresh: false,
+            reason,
+          });
+
+          return true;
+        } catch (err) {
+          console.warn(
+            "[ES Headless] Calendar buffer prefetch failed",
+            {
+              practitionerId: pid,
+              month: monthKey,
+              error: err?.message || String(err),
+            }
+          );
+
+          return false;
+        }
+      }
+
+      function scheduleCalendarBuffer(
+        centerMonthKey,
+        { reason = "calendar-buffer" } = {}
+      ) {
+        if (
+          !Array.isArray(practitionerIds) ||
+          !practitionerIds.length ||
+          !centerMonthKey
+        ) {
+          return;
+        }
+
+        const months = getCalendarBufferWindow(centerMonthKey);
+        pruneCalendarBuffer(centerMonthKey);
+
+        const run = () => {
+          months.forEach((monthKey) => {
+            practitionerIds.forEach((practitionerId) => {
+              void prefetchCalendarMonthForPractitioner(
+                practitionerId,
+                monthKey,
+                `${reason}:${monthKey}`
+              );
+            });
+          });
+        };
+
+        if (typeof window.requestIdleCallback === "function") {
+          window.requestIdleCallback(run, { timeout: 800 });
+        } else {
+          setTimeout(run, 0);
+        }
+      }
+
+      function getActiveModuleId() {
+        return syncAppointmentRuntimeModule(getCurrentModuleId());
+      }
+
+      function getCalendarBufferKey(
+        activeModuleId,
+        practId,
+        monthKey
+      ) {
+        return [
+          String(activeModuleId || "").trim(),
+          String(practId || "").trim(),
+          String(monthKey || "").trim(),
+        ].join("|");
+      }
+
+      function readBufferedCalendar(
+        activeModuleId,
+        practId,
+        monthKey
+      ) {
+        const cacheKey = getCalendarBufferKey(
+          activeModuleId,
+          practId,
+          monthKey
+        );
+
+        const cached = calendarMonthCache.get(cacheKey);
+        if (!cached) return null;
+
+        if (!cached.expiresAt || cached.expiresAt <= Date.now()) {
+          calendarMonthCache.delete(cacheKey);
+          return null;
+        }
+
+        return cached.data || null;
+      }
+
+      function writeBufferedCalendar(
+        activeModuleId,
+        practId,
+        monthKey,
+        data
+      ) {
+        const cacheKey = getCalendarBufferKey(
+          activeModuleId,
+          practId,
+          monthKey
+        );
+
+        calendarMonthCache.set(cacheKey, {
+          data: data || {},
+          expiresAt: Date.now() + CALENDAR_BUFFER_TTL,
+        });
+      }
+
+      async function fetchCalendarPayload(
+        practId,
+        monthKey,
+        options = {}
+      ) {
+        const activeModuleId = getActiveModuleId();
+
+        if (!activeModuleId) {
+          throw new Error("Missing moduleId.");
+        }
+
+        const practitionerId = String(practId || "").trim();
+        const month = String(monthKey || currentMonthKey || "").trim();
+        const forceRefresh = options?.forceRefresh === true;
+
+        const cacheKey = getCalendarBufferKey(
+          activeModuleId,
+          practitionerId,
+          month
+        );
+
+        if (!practitionerId) {
+          throw new Error("Missing practitionerId.");
+        }
+
+        if (!month) {
+          throw new Error("Missing month.");
+        }
+
+        if (!forceRefresh) {
+          const buffered = readBufferedCalendar(
+            activeModuleId,
+            practitionerId,
+            month
+          );
+
+          if (buffered) {
+            console.info("[ES Headless] Calendar buffer hit", {
+              appointmentTypeId: activeModuleId,
+              practitionerId,
+              month,
+              reason: options?.reason || "calendar-load",
+            });
+
+            return buffered;
+          }
+
+          const pending = calendarMonthPending.get(cacheKey);
+
+          if (pending) {
+            console.info(
+              "[ES Headless] Calendar buffer awaiting pending request",
+              {
+                appointmentTypeId: activeModuleId,
+                practitionerId,
+                month,
+                reason: options?.reason || "calendar-load",
+              }
+            );
+
+            return pending;
+          }
+        }
+
+        const requestCalendar = async () => {
+          const endpoint =
+            cal?.endpoints?.calendar ||
+            window.formHandlerData?.appointment_calendar_url ||
+            "";
+
+          if (!endpoint) {
+            throw new Error("Missing calendar endpoint.");
+          }
+
+          const url = buildAuthedEndpointUrl(endpoint, {
+            appointment_type_id: activeModuleId,
+            practitioner_id: practitionerId,
+            month,
+            _ts: Date.now(),
+          });
+
+          console.info("[ES Headless] Calendar API request", {
+            appointmentTypeId: activeModuleId,
+            practitionerId,
+            month,
+            url,
+            forceRefresh,
+            reason: options?.reason || "calendar-load",
+          });
+
+          const res = await fetch(url, {
+            credentials: "same-origin",
+            cache: "no-store",
+          });
+
+          console.info("[ES Headless] Calendar API response", {
+            practitionerId,
+            month,
+            status: res.status,
+            ok: res.ok,
+          });
+
+          const json = await res.json().catch(() => ({}));
+
+          if (!res.ok || json?.success === false) {
+            throw new Error(
+              json?.message || "Failed to load calendar."
+            );
+          }
+
+          const normalized = json?.data || {};
+
+          writeBufferedCalendar(
+            activeModuleId,
+            practitionerId,
+            month,
+            normalized
+          );
+
+          return normalized;
+        };
+
+        const promise = requestCalendar();
+        calendarMonthPending.set(cacheKey, promise);
+
+        try {
+          return await promise;
+        } finally {
+          if (calendarMonthPending.get(cacheKey) === promise) {
+            calendarMonthPending.delete(cacheKey);
+          }
+        }
+      }
+
+      function readPractitionersCache(expectedModuleId = "") {
+        const hit = state._apptPractitionersCache;
+        if (!hit || !Array.isArray(hit.data)) return null;
+
+        if (
+          expectedModuleId &&
+          String(hit.moduleId || "").trim() !==
+            String(expectedModuleId).trim()
+        ) {
+          return null;
+        }
+
+        if (!hit.expiresAt || hit.expiresAt < Date.now()) {
+          state._apptPractitionersCache = null;
+          return null;
+        }
+
+        return hit.data;
+      }
+
+      async function fetchPractitionersList() {
+        const activeModuleId = getActiveModuleId();
+
+        if (!activeModuleId) {
+          throw new Error("Missing moduleId.");
+        }
+
+        const cached = readPractitionersCache(activeModuleId);
+        if (cached) return cached;
+
+        let list = [];
+
+        if (typeof cal?.fetchPractitioners === "function") {
+          list = await cal.fetchPractitioners({
+            appointmentTypeId: activeModuleId
+          });
+        } else {
+          const endpoint =
+            cal?.endpoints?.practitioners ||
+            window.formHandlerData?.practitioners_url ||
+            "";
+
+          if (!endpoint) {
+            throw new Error("Missing practitioners endpoint.");
+          }
+
+          const practitionersUrl = buildAuthedEndpointUrl(endpoint, {
+            appointment_type_id: activeModuleId,
+          });
+
+          const res = await fetch(practitionersUrl, {
+            credentials: "same-origin",
+          });
+
+          const json = await res.json().catch(() => ({}));
+
+          if (!res.ok || json?.success === false) {
+            throw new Error(
+              json?.message || "Failed to load practitioners."
+            );
+          }
+
+          list = json?.data?.practitioners || [];
+        }
+
+        const normalized = Array.isArray(list) ? list : [];
+
+        state._apptPractitionersCache = {
+          moduleId: activeModuleId,
+          data: normalized,
+          expiresAt: Date.now() + APPT_PREFETCH_TTL.practitioners,
+        };
+
+        return normalized;
+      }
+
+      function updateCalendarNavState() {
+        const thisMonthKey = getMonthKeyFromDate(new Date());
+
+        if (calPrevBtn) {
+          calPrevBtn.disabled =
+            !currentMonthKey ||
+            currentMonthKey <= thisMonthKey;
+        }
+
+        if (calNextBtn) {
+          calNextBtn.disabled = false;
+        }
+      }
+
+      function setLoadingCalendar(text) {
+        if (monthLabel) {
+          monthLabel.textContent = text || "Loading calendar...";
+        }
+
+        grid.innerHTML = "";
+      }
+
+      function renderCalendarGridMarkup(gridHtml) {
+        grid.innerHTML = String(gridHtml || "");
+
+        const table = grid.querySelector(
+          "table.appointment-calendar__table"
+        );
+
+        if (!table) return;
+
+        const cells = Array.from(
+          table.querySelectorAll("tbody td.calendar-day")
+        );
+
+        if (!cells.length) return;
+
+        const fragment = document.createDocumentFragment();
+
+        cells.forEach((cell) => {
+          fragment.appendChild(cell);
+        });
+
+        grid.replaceChildren(fragment);
+      }
+
+      function clearTimeSlots() {
+        timesMorning.innerHTML = "";
+        timesAfternoon.innerHTML = "";
+        timesEvening.innerHTML = "";
+      }
+
+      function setTimesLoading(isLoading, text) {
+        if (!timesLoading) return;
+
+        timesUiLoading = !!isLoading;
+
+        const loadingText = timesLoading.querySelector(
+          ".appointment-day-times__loading-text"
+        );
+
+        if (loadingText && text) {
+          loadingText.textContent = text;
+        }
+
+        timesLoading.classList.toggle("is-hidden", !isLoading);
+
+        const setVisible = (el, visible) => {
+          if (el) {
+            el.style.display = visible ? "" : "none";
+          }
+        };
+
+        if (isLoading) {
+          setVisible(timesLabel, false);
+          setVisible(timesHelp, false);
+          setVisible(timesPlaceholder, false);
+          setVisible(timesGroups, false);
+          setVisible(timesEmpty, false);
+
+          if (backBtn) {
+            backBtn.classList.add("es-hidden");
+          }
+
+          return;
+        }
+
+        setVisible(timesLabel, true);
+        setVisible(timesHelp, true);
+        setVisible(timesPlaceholder, true);
+        setVisible(timesGroups, true);
+        setVisible(timesEmpty, true);
+
+        if (
+          isMobile() &&
+          layout?.getAttribute("data-es-appt-view") === "times" &&
+          backBtn
+        ) {
+          backBtn.classList.remove("es-hidden");
+        }
+      }
+
+      function setTimesPlaceholderVisible(visible) {
+        if (!timesPlaceholder) return;
+
+        timesPlaceholder.classList.toggle("is-hidden", !visible);
+      }
+
+      function setTimesEmptyVisible(visible, text = "") {
+        if (!timesEmpty) return;
+        if (text) timesEmpty.textContent = text;
+        timesEmpty.classList.toggle("is-hidden", !visible);
+      }
+
+      function clearTimesUI(labelText) {
+        if (timesLabel) {
+          timesLabel.textContent =
+            labelText || "Select a date first";
+        }
+
+        setHelp(
+          timesHelp,
+          "Choose a date to see available times."
+        );
+
+        clearTimeSlots();
+        setTimesLoading(false);
+        setTimesEmptyVisible(false);
+        setTimesPlaceholderVisible(true);
+      }
+
+      /*
+       * Brisbane-based labels.
+       * The original code used browser-local getHours().
+       * This ensures the displayed time agrees with the modal.
+       */
+      const brisbaneFormatter = new Intl.DateTimeFormat(
+        "en-AU",
+        {
+          timeZone: "Australia/Brisbane",
+          hour: "2-digit",
+          minute: "2-digit",
+          hourCycle: "h23"
+        }
+      );
+
+      function isoToLocalLabel(iso) {
+        const date = new Date(iso);
+
+        if (Number.isNaN(date.getTime())) return "";
+
+        return brisbaneFormatter.format(date);
+      }
+
+      function bucketByLocal(iso) {
+        const date = new Date(iso);
+
+        if (Number.isNaN(date.getTime())) return "evening";
+
+        const hourPart = brisbaneFormatter
+          .formatToParts(date)
+          .find((part) => part.type === "hour");
+
+        const h = Number(hourPart?.value);
+
+        if (h >= 5 && h < 12) return "morning";
+        if (h >= 12 && h < 17) return "afternoon";
+
+        return "evening";
+      }
+
+      /*
+       * ============================================================
+       * AGGREGATED CALENDAR
+       * ============================================================
+       */
+
+      function parseGridMapFromHtml(gridHtml) {
+        const tmp = document.createElement("div");
+        tmp.innerHTML = String(gridHtml || "");
+
+        const map = new Map();
+
+        tmp.querySelectorAll(".calendar-day").forEach((day) => {
+          const dateKey = day.dataset?.date || "";
+          if (!dateKey) return;
+
+          const isDisabled =
+            day.classList.contains("is-disabled") ||
+            day.getAttribute("aria-disabled") === "true";
+
+          const cls = new Set(
+            [...day.classList].filter(
+              (c) => /(morning|afternoon|evening)/i.test(c)
+            )
+          );
+
+          map.set(dateKey, {
+            available: !isDisabled,
+            classes: cls,
+          });
+        });
+
+        return map;
+      }
+
+      function applyAggregatedAvailabilityToBaseGrid(
+        baseGridHtml,
+        unionMap
+      ) {
+        const tmp = document.createElement("div");
+        tmp.innerHTML = String(baseGridHtml || "");
+
+        tmp.querySelectorAll(".calendar-day").forEach((day) => {
+          const dateKey = day.dataset?.date || "";
+          if (!dateKey) return;
+
+          const u = unionMap.get(dateKey);
+          const shouldBeAvailable = !!u?.available;
+
+          if (!shouldBeAvailable) {
+            day.classList.add("is-disabled");
+            day.setAttribute("aria-disabled", "true");
+            day.style.cursor = "";
+            return;
+          }
+
+          day.classList.remove("is-disabled");
+          day.setAttribute("aria-disabled", "false");
+          day.style.cursor = "pointer";
+
+          if (u?.classes && u.classes.size) {
+            u.classes.forEach((c) => {
+              day.classList.add(c);
+            });
+          }
+        });
+
+        return tmp.innerHTML;
+      }
+
+      function mergeCalendarAvailabilityIntoUnion(
+        unionMap,
+        gridHtml
+      ) {
+        const map = parseGridMapFromHtml(gridHtml);
+
+        map.forEach((value, dateKey) => {
+          if (!unionMap.has(dateKey)) {
+            unionMap.set(dateKey, {
+              available: false,
+              classes: new Set(),
+            });
+          }
+
+          const target = unionMap.get(dateKey);
+
+          if (value?.available) {
+            target.available = true;
+          }
+
+          if (value?.classes && value.classes.size) {
+            value.classes.forEach((className) => {
+              target.classes.add(className);
+            });
+          }
+        });
+      }
+
+      async function fetchAggregatedCalendar(
+        monthKey,
+        options = {}
+      ) {
+        const activeModuleId = getActiveModuleId();
+
+        if (!activeModuleId) {
+          throw new Error("Missing moduleId.");
+        }
+
+        const month = String(
+          monthKey || currentMonthKey || ""
+        ).trim();
+
+        if (
+          !Array.isArray(practitionerIds) ||
+          !practitionerIds.length
+        ) {
+          throw new Error(
+            "No practitioners are available for this appointment type."
+          );
+        }
+
+        const results = await Promise.allSettled(
+          practitionerIds.map(async (practitionerId) => {
+            const data = await fetchCalendarPayload(
+              practitionerId,
+              month,
+              options
+            );
+
+            return {
+              practitionerId,
+              data: data || {},
+            };
+          })
+        );
+
+        const fulfilled = results
+          .filter((result) => result.status === "fulfilled")
+          .map((result) => result.value)
+          .filter((item) => item?.data);
+
+        if (!fulfilled.length) {
+          const firstFailure = results.find(
+            (result) => result.status === "rejected"
+          );
+
+          throw (
+            firstFailure?.reason ||
+            new Error("Failed to load pooled calendar.")
+          );
+        }
+
+        const baseData = fulfilled[0].data || {};
+        const unionMap = new Map();
+
+        fulfilled.forEach(({ data }) => {
+          mergeCalendarAvailabilityIntoUnion(
+            unionMap,
+            data?.grid_html || ""
+          );
+        });
+
+        const mergedGridHtml =
+          applyAggregatedAvailabilityToBaseGrid(
+            baseData?.grid_html || "",
+            unionMap
+          );
+
+        console.info("[ES Headless] Pooled calendar ready", {
+          month,
+          practitionerCount: practitionerIds.length,
+          successfulCalendarSources: fulfilled.length,
+        });
+
+        return {
+          ...baseData,
+          month_key: String(baseData?.month_key || month),
+          grid_html: mergedGridHtml,
+        };
+      }
+
+      /*
+       * ============================================================
+       * AGGREGATED APPOINTMENT TIMES
+       * ============================================================
+       */
+
+      async function fetchAvailableTimesForPractitioner(
+        practId,
+        dateKey
+      ) {
+        const activeModuleId = getActiveModuleId();
+
+        const endpoint =
+          cal?.endpoints?.availableTimes ||
+          window.formHandlerData?.available_times_url ||
+          "";
+
+        if (!endpoint || !activeModuleId || !dateKey || !practId) {
+          return [];
+        }
+
+        const url = buildAuthedEndpointUrl(endpoint, {
+          appointment_type_id: activeModuleId,
+          from: dateKey,
+          to: dateKey,
+          practitioner_id: practId,
+          _ts: Date.now(),
+        });
+
+        console.info(
+          "[ES Headless] Available-times API request",
+          {
+            appointmentTypeId: activeModuleId,
+            practitionerId: practId,
+            date: dateKey,
+            url,
+          }
+        );
+
+        const res = await fetch(url, {
+          credentials: "same-origin",
+          cache: "no-store",
+        });
+
+        console.info(
+          "[ES Headless] Available-times API response",
+          {
+            practitionerId: practId,
+            date: dateKey,
+            status: res.status,
+            ok: res.ok,
+          }
+        );
+
+        const json = await res.json().catch(() => ({}));
+        const list = json?.data?.available_times || [];
+
+        return Array.isArray(list) ? list : [];
+      }
+
+      function choosePractitionerCandidate(items) {
+        const candidates = Array.isArray(items)
+          ? items.filter(Boolean)
+          : [];
+
+        if (!candidates.length) return null;
+
+        let index = 0;
+
+        if (window.crypto?.getRandomValues) {
+          const values = new Uint32Array(1);
+          window.crypto.getRandomValues(values);
+          index = values[0] % candidates.length;
+        } else {
+          index = Math.floor(Math.random() * candidates.length);
+        }
+
+        return candidates[index] || candidates[0] || null;
+      }
+
+      function renderGroupedTimesWithSlots(groupedByLabel) {
+        const selectedIso = String(
+          state.answers.patient?.appointment_start || ""
+        );
+
+        clearTimeSlots();
+        setTimesLoading(false);
+        setTimesPlaceholderVisible(false);
+        setTimesEmptyVisible(false);
+
+        const all = Object.keys(groupedByLabel || {});
+
+        if (!all.length) {
+          setTimesEmptyVisible(true, "No times available.");
+          setHelp(timesHelp, "No available times for this day.");
+          return;
+        }
+
+        const buckets = {
+          morning: [],
+          afternoon: [],
+          evening: [],
+        };
+
+        all.forEach((label) => {
+          const rawItems = groupedByLabel[label] || [];
+          const uniqueByPractitioner = new Map();
+
+          rawItems.forEach((item) => {
+            const practitionerId = String(
+              item?.practitionerId || ""
+            ).trim();
+
+            if (!practitionerId || !item?.iso) return;
+
+            if (!uniqueByPractitioner.has(practitionerId)) {
+              uniqueByPractitioner.set(practitionerId, item);
+            }
+          });
+
+          const items = Array.from(
+            uniqueByPractitioner.values()
+          );
+
+          const first = items[0] || null;
+          if (!first?.iso) return;
+
+          buckets[bucketByLocal(first.iso)].push({
+            label,
+            count: items.length,
+            items,
+          });
+        });
+
+        function renderBucket(container, list) {
+          if (!container) return;
+
+          if (!list.length) {
+            const empty = document.createElement("span");
+            empty.className = "appointment-day-times__empty";
+            empty.textContent = "No times";
+            container.appendChild(empty);
+            return;
+          }
+
+          list
+            .slice()
+            .sort((a, b) =>
+              String(a.label).localeCompare(String(b.label))
+            )
+            .forEach(({ label, count, items }) => {
+              const btn = document.createElement("button");
+              btn.type = "button";
+              btn.className = "appointment-time-slot";
+              btn.dataset.timeLabel = label;
+
+              const text = document.createElement("span");
+              text.textContent = label;
+
+              const badge = document.createElement("span");
+              badge.className = "es-slotBadge";
+              badge.textContent =
+                `${count} slot${count === 1 ? "" : "s"}`;
+
+              btn.appendChild(text);
+              btn.appendChild(badge);
+
+              const isSelected = items.some(
+                (item) => String(item.iso) === selectedIso
+              );
+
+              if (isSelected) {
+                btn.classList.add("is-selected");
+              }
+
+              /*
+               * The original slot-selection handler remains intact.
+               *
+               * The global modal interceptor stops the first click,
+               * waits for acknowledgment, and replays the click.
+               */
+              btn.addEventListener("click", () => {
+                card
+                  .querySelectorAll(
+                    ".appointment-time-slot.is-selected"
+                  )
+                  .forEach((button) => {
+                    button.classList.remove("is-selected");
+                  });
+
+                btn.classList.add("is-selected");
+
+                const pick = choosePractitionerCandidate(items);
+
+                if (!pick) {
+                  state.answers.patient.appointment_start = "";
+                  state.answers.patient.practitioner_id = "";
+                  syncPayloadExposure();
+                  return;
+                }
+
+                state.answers.patient.appointment_start =
+                  String(pick.iso || "");
+
+                state.answers.patient.practitioner_id =
+                  String(pick.practitionerId || "");
+
+                state._apptSelectedSlotCandidates = items.map(
+                  (item) => ({
+                    iso: String(item.iso || ""),
+                    practitionerId: String(
+                      item.practitionerId || ""
+                    ),
+                  })
+                );
+
+                syncPayloadExposure();
+              });
+
+              container.appendChild(btn);
+            });
+        }
+
+        renderBucket(timesMorning, buckets.morning);
+        renderBucket(timesAfternoon, buckets.afternoon);
+        renderBucket(timesEvening, buckets.evening);
+
+        setHelp(
+          timesHelp,
+          "Select a time below to continue."
+        );
+      }
+
+      async function loadAggregatedTimesForDay(dateKey) {
+        try {
+          if (!dateKey) return;
+
+          if (timesLabel) {
+            timesLabel.textContent =
+              `Available times (${dateKey})`;
+          }
+
+          setHelp(timesHelp, "Loading available times...");
+          clearTimeSlots();
+          setTimesPlaceholderVisible(false);
+          setTimesEmptyVisible(false);
+          setTimesLoading(true, "Loading available times...");
+
+          if (isMobile()) {
+            showPanel("times");
+          }
+
+          if (
+            !Array.isArray(practitionerIds) ||
+            !practitionerIds.length
+          ) {
+            renderGroupedTimesWithSlots({});
+            return;
+          }
+
+          const results = await Promise.allSettled(
+            practitionerIds.map(async (practitionerId) => {
+              const list =
+                await fetchAvailableTimesForPractitioner(
+                  practitionerId,
+                  dateKey
+                );
+
+              return list
+                .map((time) => {
+                  const iso =
+                    typeof time === "string"
+                      ? time
+                      : String(time?.appointment_start || "");
+
+                  return {
+                    iso,
+                    practitionerId,
+                  };
+                })
+                .filter((item) => !!item.iso);
+            })
+          );
+
+          const grouped = {};
+
+          results.forEach((result) => {
+            if (result.status !== "fulfilled") return;
+
+            (result.value || []).forEach((item) => {
+              const label = isoToLocalLabel(item.iso);
+              if (!label) return;
+
+              if (!grouped[label]) {
+                grouped[label] = [];
+              }
+
+              grouped[label].push(item);
+            });
+          });
+
+          renderGroupedTimesWithSlots(grouped);
+
+        } catch (err) {
+          console.error(
+            "Failed to load pooled appointment times:",
+            err
+          );
+
+          setHelp(
+            timesHelp,
+            "Could not fetch times. Check console/network."
+          );
+
+          clearTimeSlots();
+          setTimesPlaceholderVisible(false);
+          setTimesEmptyVisible(true, "Failed to load times.");
+
+        } finally {
+          setTimesLoading(false);
+        }
+      }
+
+      async function loadAggregatedCalendarMonth(
+        monthKey = null,
+        options = {}
+      ) {
+        const activeModuleId = getActiveModuleId();
+
+        const requestedMonth = String(
+          monthKey || currentMonthKey || ""
+        );
+
+        const requestedPractitionerSignature =
+          practitionerIds.join("|");
+
+        const loadSequence = ++calendarLoadSequence;
+
+        const hasCalendarSource =
+          typeof cal?.fetchCalendar === "function" ||
+          !!cal?.endpoints?.calendar ||
+          !!window.formHandlerData?.appointment_calendar_url;
+
+        console.info(
+          "[ES Headless] Pooled calendar load started",
+          {
+            month: requestedMonth,
+            moduleId: activeModuleId,
+            practitionerCount: practitionerIds.length,
+            hasCalendarSource,
+            forceRefresh: options?.forceRefresh === true,
+            reason: options?.reason || "calendar-load",
+          }
+        );
+
+        if (
+          !hasCalendarSource ||
+          !activeModuleId ||
+          !practitionerIds.length
+        ) {
+          console.warn(
+            "[ES Headless] Pooled calendar load skipped",
+            {
+              month: requestedMonth,
+              moduleId: activeModuleId,
+              practitionerCount: practitionerIds.length,
+              hasCalendarSource,
+            }
+          );
+
+          setLoadingCalendar("Calendar unavailable");
+
+          setHelp(
+            calHelp,
+            "Missing calendar endpoint, appointment type, or practitioners."
+          );
+
+          return;
+        }
+
+        try {
+          setHelp(calHelp, "");
+          setLoadingCalendar("Loading calendar...");
+          grid.classList.add("is-loading");
+          grid.setAttribute("aria-busy", "true");
+
+          state.answers.patient.appointment_date = "";
+          state.answers.patient.appointment_start = "";
+          state.answers.patient.practitioner_id = "";
+          state._apptSelectedSlotCandidates = [];
+
+          syncPayloadExposure();
+
+          clearTimesUI("Select a date first");
+
+          if (isMobile()) {
+            showPanel("calendar");
+          }
+
+          const data = await fetchAggregatedCalendar(
+            requestedMonth,
+            options
+          );
+
+          if (
+            loadSequence !== calendarLoadSequence ||
+            requestedPractitionerSignature !==
+              practitionerIds.join("|")
+          ) {
+            console.info(
+              "[ES Headless] Stale pooled calendar response ignored",
+              {
+                month: requestedMonth,
+              }
+            );
+
+            return;
+          }
+
+          if (monthLabel) {
+            monthLabel.textContent =
+              data.month_label || "Select a date";
+          }
+
+          renderCalendarGridMarkup(
+            data.grid_html || ""
+          );
+
+          currentMonthKey = String(
+            data.month_key ||
+            monthKey ||
+            currentMonthKey ||
+            ""
+          );
+
+          updateCalendarNavState();
+
+          scheduleCalendarBuffer(currentMonthKey, {
+            reason:
+              options?.reason ||
+              "visible-pooled-month-loaded",
+          });
+
+          const days = grid.querySelectorAll(".calendar-day");
+
+          days.forEach((day) => {
+            const isDisabled =
+              day.classList.contains("is-disabled") ||
+              day.getAttribute("aria-disabled") === "true";
+
+            if (isDisabled) return;
+
+            day.style.cursor = "pointer";
+
+            day.addEventListener("click", async () => {
+              days.forEach((item) => {
+                item.classList.remove("is-selected");
+              });
+
+              day.classList.add("is-selected");
+
+              const dateKey = day.dataset.date || "";
+
+              state.answers.patient.appointment_date = dateKey;
+              state.answers.patient.appointment_start = "";
+              state.answers.patient.practitioner_id = "";
+              state._apptSelectedSlotCandidates = [];
+
+              syncPayloadExposure();
+
+              await loadAggregatedTimesForDay(dateKey);
+            });
+          });
+
+          if (selectFirstAvailableDateAfterReload) {
+            selectFirstAvailableDateAfterReload = false;
+
+            const firstAvailableDay = Array.from(days).find(
+              (day) => {
+                return (
+                  !day.classList.contains("is-blank") &&
+                  !day.classList.contains("is-disabled") &&
+                  day.getAttribute("aria-disabled") !== "true"
+                );
+              }
+            );
+
+            if (firstAvailableDay) {
+              days.forEach((day) => {
+                day.classList.remove("is-selected");
+              });
+
+              firstAvailableDay.classList.add("is-selected");
+
+              const firstDateKey =
+                firstAvailableDay.dataset.date || "";
+
+              state.answers.patient.appointment_date =
+                firstDateKey;
+
+              state.answers.patient.appointment_start = "";
+              state.answers.patient.practitioner_id = "";
+              state._apptSelectedSlotCandidates = [];
+
+              syncPayloadExposure();
+
+              void loadAggregatedTimesForDay(firstDateKey);
+            }
+          }
+
+        } catch (err) {
+          if (loadSequence !== calendarLoadSequence) {
+            return;
+          }
+
+          console.error(
+            "Failed to load pooled calendar:",
+            err
+          );
+
+          setLoadingCalendar("Failed to load calendar");
+
+          setHelp(
+            calHelp,
+            "Could not fetch calendar. Check console/network."
+          );
+
+        } finally {
+          if (loadSequence === calendarLoadSequence) {
+            grid.classList.remove("is-loading");
+            grid.removeAttribute("aria-busy");
+          }
+        }
+      }
+
+      showPanel("calendar");
+      updateCalendarNavState();
+
+      window.addEventListener("resize", () => {
+        if (!isMobile()) {
+          if (backBtn) {
+            backBtn.classList.add("es-hidden");
+          }
+        } else {
+          if (state.answers.patient?.appointment_date) {
+            showPanel("times");
+          } else {
+            showPanel("calendar");
+          }
+        }
+      });
+
+      if (backBtn) {
+        backBtn.addEventListener("click", () => {
+          showPanel("calendar");
+        });
+      }
+
+      function setPractitionerPool(practitioners) {
+        practitionerIds = (
+          Array.isArray(practitioners) ? practitioners : []
+        )
+          .map((practitioner) =>
+            String(practitioner?.id || "").trim()
+          )
+          .filter(Boolean);
+
+        practitionerIds = [...new Set(practitionerIds)];
+
+        state.answers.patient.practitioner_id = "";
+        state.answers.patient.appointment_date = "";
+        state.answers.patient.appointment_start = "";
+        state._apptSelectedSlotCandidates = [];
+
+        syncPayloadExposure();
+
+        console.info(
+          "[ES Headless] Practitioner pool ready",
+          {
+            practitionerCount: practitionerIds.length,
+          }
+        );
+      }
+
+      if (calPrevBtn) {
+        calPrevBtn.addEventListener("click", async (event) => {
+          event.preventDefault();
+          if (calPrevBtn.disabled) return;
+
+          const targetKey = shiftMonthKey(
+            currentMonthKey,
+            -1
+          );
+
+          if (!targetKey) return;
+
+          console.info(
+            "[ES Headless] Calendar month changed",
+            {
+              direction: "previous",
+              practitionerCount: practitionerIds.length,
+              month: targetKey,
+            }
+          );
+
+          state.answers.patient.appointment_date = "";
+          state.answers.patient.appointment_start = "";
+          state.answers.patient.practitioner_id = "";
+          state._apptSelectedSlotCandidates = [];
+
+          syncPayloadExposure();
+
+          clearTimesUI("Select a date first");
+
+          if (isMobile()) {
+            showPanel("calendar");
+          }
+
+          await loadAggregatedCalendarMonth(targetKey, {
+            forceRefresh: false,
+            reason: "previous-month",
+          });
+        });
+      }
+
+      if (calNextBtn) {
+        calNextBtn.addEventListener("click", async (event) => {
+          event.preventDefault();
+
+          const targetKey = shiftMonthKey(
+            currentMonthKey,
+            1
+          );
+
+          if (!targetKey) return;
+
+          console.info(
+            "[ES Headless] Calendar month changed",
+            {
+              direction: "next",
+              practitionerCount: practitionerIds.length,
+              month: targetKey,
+            }
+          );
+
+          state.answers.patient.appointment_date = "";
+          state.answers.patient.appointment_start = "";
+          state.answers.patient.practitioner_id = "";
+          state._apptSelectedSlotCandidates = [];
+
+          syncPayloadExposure();
+
+          clearTimesUI("Select a date first");
+
+          if (isMobile()) {
+            showPanel("calendar");
+          }
+
+          await loadAggregatedCalendarMonth(targetKey, {
+            forceRefresh: false,
+            reason: "next-month",
+          });
+        });
+      }
+
+      const hasPractitionerSource =
+        !!readPractitionersCache(getActiveModuleId()) ||
+        typeof cal?.fetchPractitioners === "function" ||
+        !!cal?.endpoints?.practitioners ||
+        !!window.formHandlerData?.practitioners_url;
+
+      if (!getActiveModuleId() || !hasPractitionerSource) {
+        setLoadingCalendar("Calendar unavailable");
+
+        setHelp(
+          calHelp,
+          "ClinikoHeadlessCalendar or moduleId not available."
+        );
+
+        clearTimesUI("Times unavailable");
+        return;
+      }
+
+      try {
+        const list = await fetchPractitionersList();
+
+        if (!Array.isArray(list) || !list.length) {
+          setLoadingCalendar("No practitioners available");
+
+          setHelp(
+            calHelp,
+            "No practitioners returned for this appointment type."
+          );
+
+          clearTimesUI("No times");
+          return;
+        }
+
+        setPractitionerPool(list);
+
+        await loadAggregatedCalendarMonth(
+          currentMonthKey,
+          {
+            forceRefresh: false,
+            reason: "initial-pooled-calendar",
+          }
+        );
+
+      } catch (err) {
+        console.error(
+          "Failed to init aggregated calendar:",
+          err
+        );
+
+        setLoadingCalendar("Calendar unavailable");
+
+        setHelp(
+          calHelp,
+          "Could not initialize aggregated calendar. Check console/network."
+        );
+
+        clearTimesUI("Times unavailable");
+      }
+
+    }, 0);
+
+    return card;
+  };
+
+  window.ES_RENDER_CALENDAR = window.renderCalendar;
+})();
+</script>
+
+
+<script>
+/*
+ * ============================================================
+ * EASY SCRIPTS - APPOINTMENT CONTROLLER
+ * ============================================================
+ */
+(function () {
+  "use strict";
+
+  let ctx = null;
+
+  function getMode() {
+    const raw = String(
+      window.formHandlerData?.appointment_time_selection ||
+      "calendar"
+    )
+      .trim()
+      .toLowerCase();
+
+    return raw === "next_available"
+      ? "next_available"
+      : "calendar";
+  }
+
+  function requireContext() {
+    if (!ctx) {
+      throw new Error(
+        "[ES Calendar] Calendar has not been initialised by the shell."
+      );
+    }
+
+    return ctx;
+  }
+
+  function init({ state, syncPayloadExposure } = {}) {
+    if (!state || !state.answers) {
+      throw new Error(
+        "[ES Calendar] init() requires shell state."
+      );
+    }
+
+    if (typeof syncPayloadExposure !== "function") {
+      throw new Error(
+        "[ES Calendar] init() requires syncPayloadExposure()."
+      );
+    }
+
+    state.appointmentMode = getMode();
+
+    if (!state._nextAvailableAuto) {
+      state._nextAvailableAuto = {
+        status: "idle",
+        promise: null,
+        value: null,
+        error: null,
+      };
+    }
+
+    state._apptPractitionersCache =
+      state._apptPractitionersCache || null;
+
+    state._apptPrewarmPromise =
+      state._apptPrewarmPromise || null;
+
+    const APPT_PREFETCH_TTL = {
+      practitioners: 5 * 60 * 1000,
+      calendarMonths: 2 * 60 * 1000,
+    };
+
+    function getCurrentModuleId() {
+      const runtimeId = String(
+        window.formHandlerData?.module_id || ""
+      ).trim();
+
+      const stateId = String(
+        state.answers.moduleId || ""
+      ).trim();
+
+      const resolved = runtimeId || stateId;
+
+      if (resolved && state.answers.moduleId !== resolved) {
+        state.answers.moduleId = resolved;
+      }
+
+      return resolved;
+    }
+
+    function getCurrentRequestToken() {
+      return String(
+        window.formHandlerData?.request_token || ""
+      ).trim();
+    }
+
+    function buildAuthedEndpointUrl(endpoint, params = {}) {
+      const base = String(endpoint || "").trim();
+      if (!base) return "";
+
+      const url = new URL(base, window.location.origin);
+
+      Object.entries(params || {}).forEach(([key, value]) => {
+        const normalized = String(value ?? "").trim();
+
+        if (!normalized) return;
+
+        url.searchParams.set(key, normalized);
+      });
+
+      const token = getCurrentRequestToken();
+
+      if (token && !url.searchParams.has("request_token")) {
+        url.searchParams.set("request_token", token);
+      }
+
+      return url.toString();
+    }
+
+    function syncAppointmentRuntimeModule(moduleId = "") {
+      const activeModuleId = String(moduleId || "").trim();
+
+      if (state._apptActiveModuleId === activeModuleId) {
+        return activeModuleId;
+      }
+
+      state._apptActiveModuleId = activeModuleId;
+
+      const practitionersCache = state._apptPractitionersCache;
+
+      if (
+        practitionersCache &&
+        String(practitionersCache.moduleId || "").trim() !==
+          activeModuleId
+      ) {
+        state._apptPractitionersCache = null;
+      }
+
+      const prewarmMeta = state._apptPrewarmMeta;
+
+      if (
+        prewarmMeta &&
+        String(prewarmMeta.moduleId || "").trim() !== activeModuleId
+      ) {
+        state._apptPrewarmMeta = null;
+        state._apptPrewarmPromise = null;
+      }
+
+      return activeModuleId;
+    }
+
+    async function fetchJsonForPrewarm(url) {
+      const res = await fetch(url, {
+        method: "GET",
+        headers: {
+          Accept: "application/json",
+        },
+        credentials: "same-origin",
+      });
+
+      const data = await res.json().catch(() => ({}));
+
+      if (!res.ok || data?.success === false) {
+        throw new Error(
+          data?.message || "Request failed."
+        );
+      }
+
+      return data?.data ?? data ?? {};
+    }
+
+    async function fetchPractitionersForPrewarm(
+      cal,
+      moduleId,
+      endpoints
+    ) {
+      if (typeof cal?.fetchPractitioners === "function") {
+        const list = await cal.fetchPractitioners({
+          appointmentTypeId: moduleId,
+        });
+
+        return Array.isArray(list) ? list : [];
+      }
+
+      if (!endpoints.practitioners) return [];
+
+      const url = buildAuthedEndpointUrl(
+        endpoints.practitioners,
+        {
+          appointment_type_id: moduleId,
+        }
+      );
+
+      const payload = await fetchJsonForPrewarm(url);
+
+      return Array.isArray(payload.practitioners)
+        ? payload.practitioners
+        : [];
+    }
+
+    function getPrewarmMonthKey(dateObj) {
+      const year = dateObj.getFullYear();
+      const month = String(
+        dateObj.getMonth() + 1
+      ).padStart(2, "0");
+
+      return `${year}-${month}`;
+    }
+
+    function shiftPrewarmMonthKey(monthKey, delta) {
+      const parts = String(monthKey || "").split("-");
+      if (parts.length !== 2) return "";
+
+      const year = Number(parts[0]);
+      const month = Number(parts[1]);
+
+      if (!Number.isFinite(year) || !Number.isFinite(month)) {
+        return "";
+      }
+
+      return getPrewarmMonthKey(
+        new Date(year, month - 1 + delta, 1)
+      );
+    }
+
+    function getPrewarmCalendarCacheKey(
+      moduleId,
+      practitionerId,
+      monthKey
+    ) {
+      return [
+        String(moduleId || "").trim(),
+        String(practitionerId || "").trim(),
+        String(monthKey || "").trim(),
+      ].join("|");
+    }
+
+    function ensureCalendarPrewarmStores() {
+      if (!(state._apptCalendarMonthCache instanceof Map)) {
+        state._apptCalendarMonthCache = new Map();
+      }
+
+      if (!(state._apptCalendarMonthPending instanceof Map)) {
+        state._apptCalendarMonthPending = new Map();
+      }
+
+      return {
+        cache: state._apptCalendarMonthCache,
+        pending: state._apptCalendarMonthPending,
+      };
+    }
+
+    async function prewarmCalendarMonth(
+      moduleId,
+      practitionerId,
+      monthKey
+    ) {
+      const cal = window.ClinikoHeadlessCalendar || {};
+
+      const endpoint =
+        cal?.endpoints?.calendar ||
+        window.formHandlerData?.appointment_calendar_url ||
+        "";
+
+      if (!endpoint || !moduleId || !practitionerId || !monthKey) {
+        return false;
+      }
+
+      const stores = ensureCalendarPrewarmStores();
+
+      const cacheKey = getPrewarmCalendarCacheKey(
+        moduleId,
+        practitionerId,
+        monthKey
+      );
+
+      const existing = stores.cache.get(cacheKey);
+
+      if (
+        existing &&
+        existing.expiresAt &&
+        existing.expiresAt > Date.now() &&
+        existing.data
+      ) {
+        console.info(
+          "[ES Headless] Initial calendar buffer hit",
+          {
+            appointmentTypeId: moduleId,
+            practitionerId,
+            month: monthKey,
+          }
+        );
+
+        return true;
+      }
+
+      const alreadyPending = stores.pending.get(cacheKey);
+
+      if (alreadyPending) {
+        return alreadyPending;
+      }
+
+      const promise = (async () => {
+        const url = buildAuthedEndpointUrl(endpoint, {
+          appointment_type_id: moduleId,
+          practitioner_id: practitionerId,
+          month: monthKey,
+          _ts: Date.now(),
+        });
+
+        console.info(
+          "[ES Headless] Initial calendar buffer request",
+          {
+            appointmentTypeId: moduleId,
+            practitionerId,
+            month: monthKey,
+          }
+        );
+
+        const res = await fetch(url, {
+          method: "GET",
+          headers: {
+            Accept: "application/json",
+          },
+          credentials: "same-origin",
+          cache: "no-store",
+        });
+
+        const json = await res.json().catch(() => ({}));
+
+        if (!res.ok || json?.success === false) {
+          throw new Error(
+            json?.message ||
+            "Failed to preload calendar month."
+          );
+        }
+
+        stores.cache.set(cacheKey, {
+          data: json?.data || {},
+          expiresAt:
+            Date.now() + APPT_PREFETCH_TTL.calendarMonths,
+        });
+
+        console.info(
+          "[ES Headless] Initial calendar month buffered",
+          {
+            appointmentTypeId: moduleId,
+            practitionerId,
+            month: monthKey,
+          }
+        );
+
+        return true;
+      })();
+
+      stores.pending.set(cacheKey, promise);
+
+      try {
+        return await promise;
+      } finally {
+        if (stores.pending.get(cacheKey) === promise) {
+          stores.pending.delete(cacheKey);
+        }
+      }
+    }
+
+    async function prewarmInitialCalendarMonths(
+      moduleId,
+      practitionerIds
+    ) {
+      const currentMonth = getPrewarmMonthKey(new Date());
+
+      const months = [
+        currentMonth,
+        shiftPrewarmMonthKey(currentMonth, 1),
+        shiftPrewarmMonthKey(currentMonth, 2),
+      ].filter(Boolean);
+
+      const ids = (
+        Array.isArray(practitionerIds)
+          ? practitionerIds
+          : []
+      )
+        .map((id) => String(id || "").trim())
+        .filter(Boolean);
+
+      if (!ids.length) return false;
+
+      const jobs = [];
+
+      ids.forEach((practitionerId) => {
+        months.forEach((monthKey) => {
+          jobs.push(
+            prewarmCalendarMonth(
+              moduleId,
+              practitionerId,
+              monthKey
+            )
+          );
+        });
+      });
+
+      const results = await Promise.allSettled(jobs);
+
+      const successful = results.filter(
+        (result) =>
+          result.status === "fulfilled" &&
+          result.value === true
+      ).length;
+
+      console.info(
+        "[ES Headless] Initial pooled calendar buffer complete",
+        {
+          appointmentTypeId: moduleId,
+          practitionerCount: ids.length,
+          months,
+          successful,
+          total: jobs.length,
+        }
+      );
+
+      return successful > 0;
+    }
+
+    async function prewarmAppointmentCalendar() {
+      const moduleId = syncAppointmentRuntimeModule(
+        getCurrentModuleId()
+      );
+
+      if (!moduleId) return false;
+
+      const cal = window.ClinikoHeadlessCalendar || {};
+
+      const endpoints = {
+        practitioners:
+          cal?.endpoints?.practitioners ||
+          window.formHandlerData?.practitioners_url ||
+          "",
+      };
+
+      const practitioners =
+        await fetchPractitionersForPrewarm(
+          cal,
+          moduleId,
+          endpoints
+        );
+
+      if (!Array.isArray(practitioners) || practitioners.length === 0) {
+        return false;
+      }
+
+      state._apptPractitionersCache = {
+        moduleId,
+        data: practitioners,
+        expiresAt:
+          Date.now() + APPT_PREFETCH_TTL.practitioners,
+      };
+
+      const practitionerIds = [
+        ...new Set(
+          practitioners
+            .map((practitioner) =>
+              String(practitioner?.id || "").trim()
+            )
+            .filter(Boolean)
+        ),
+      ];
+
+      if (!practitionerIds.length) return false;
+
+      if (!state.answers.patient) {
+        state.answers.patient = {};
+      }
+
+      state.answers.patient.practitioner_id = "";
+
+      await prewarmInitialCalendarMonths(
+        moduleId,
+        practitionerIds
+      );
+
+      return true;
+    }
+
+    function scheduleAppointmentCalendarPrewarm() {
+      if (
+        !state.steps.some(
+          (step) => step.type === "appointmentSelection"
+        )
+      ) {
+        return;
+      }
+
+      const moduleId = syncAppointmentRuntimeModule(
+        getCurrentModuleId()
+      );
+
+      if (!moduleId) return;
+
+      if (
+        state._apptPrewarmMeta &&
+        state._apptPrewarmMeta.moduleId === moduleId &&
+        state._apptPrewarmMeta.promise
+      ) {
+        state._apptPrewarmPromise =
+          state._apptPrewarmMeta.promise;
+
+        return;
+      }
+
+      const promise = prewarmAppointmentCalendar().catch(
+        (err) => {
+          console.warn(
+            "[ES Headless] Initial calendar prewarm failed",
+            err
+          );
+
+          return false;
+        }
+      );
+
+      state._apptPrewarmMeta = {
+        moduleId,
+        promise,
+      };
+
+      state._apptPrewarmPromise = promise;
+    }
+
+    scheduleAppointmentCalendarPrewarm();
+
+    function isNextAvailableMode() {
+      return state.appointmentMode === "next_available";
+    }
+
+    function extractDateFromIso(iso) {
+      const raw = String(iso || "").trim();
+      if (!raw) return "";
+
+      const m = raw.match(/^(\d{4}-\d{2}-\d{2})/);
+      if (m) return m[1];
+
+      const dt = new Date(raw);
+      if (Number.isNaN(dt.getTime())) return "";
+
+      const y = dt.getFullYear();
+      const mo = String(dt.getMonth() + 1).padStart(2, "0");
+      const d = String(dt.getDate()).padStart(2, "0");
+
+      return `${y}-${mo}-${d}`;
+    }
+
+    function sortNextAvailableItemsClosestFirst(list) {
+      return (
+        Array.isArray(list) ? list : []
+      )
+        .slice()
+        .sort((a, b) => {
+          const aIso = String(
+            a?.appointment_start || a?.appointmentStart || ""
+          );
+
+          const bIso = String(
+            b?.appointment_start || b?.appointmentStart || ""
+          );
+
+          if (!aIso && !bIso) return 0;
+          if (!aIso) return 1;
+          if (!bIso) return -1;
+
+          const aTs = new Date(aIso).getTime();
+          const bTs = new Date(bIso).getTime();
+
+          const aBad = Number.isNaN(aTs);
+          const bBad = Number.isNaN(bTs);
+
+          if (aBad && bBad) return 0;
+          if (aBad) return 1;
+          if (bBad) return -1;
+
+          return aTs - bTs;
+        });
+    }
+
+    async function fetchNextAvailableList({
+      forceRefresh = false
+    } = {}) {
+      const moduleId = syncAppointmentRuntimeModule(
+        getCurrentModuleId()
+      );
+
+      if (!moduleId) {
+        throw new Error(
+          "Missing moduleId for next-available scheduling."
+        );
+      }
+
+      const cal = window.ClinikoHeadlessCalendar || {};
+
+      if (typeof cal.fetchNextAvailableTimes === "function") {
+        const list = await cal.fetchNextAvailableTimes({
+          appointmentTypeId: moduleId,
+          includeUnavailable: false,
+          refreshPractitioners: !!forceRefresh,
+        });
+
+        return sortNextAvailableItemsClosestFirst(list);
+      }
+
+      const endpoint =
+        cal?.endpoints?.nextAvailableTimes ||
+        window.formHandlerData?.next_available_times_url ||
+        "";
+
+      if (!endpoint) {
+        throw new Error(
+          "Missing next-available-times endpoint."
+        );
+      }
+
+      const url = buildAuthedEndpointUrl(endpoint, {
+        appointment_type_id: moduleId,
+        refresh: forceRefresh ? "1" : "",
+        _ts: Date.now(),
+      });
+
+      const payload = await fetchJsonForPrewarm(url);
+
+      const list = Array.isArray(
+        payload?.next_available_times
+      )
+        ? payload.next_available_times
+        : [];
+
+      const filtered = list.filter((item) => {
+        const iso = String(
+          item?.appointment_start || item?.appointmentStart || ""
+        );
+
+        const pid = String(
+          item?.practitioner_id || item?.practitionerId || ""
+        );
+
+        return !!iso && !!pid;
+      });
+
+      return sortNextAvailableItemsClosestFirst(filtered);
+    }
+
+    function applyAutoNextAvailableSelection(item) {
+      const practitionerId = String(
+        item?.practitioner_id || item?.practitionerId || ""
+      ).trim();
+
+      const appointmentStart = String(
+        item?.appointment_start || item?.appointmentStart || ""
+      ).trim();
+
+      const appointmentDate = extractDateFromIso(
+        appointmentStart
+      );
+
+      if (!practitionerId || !appointmentStart) return false;
+
+      if (
+        !state.answers.patient ||
+        typeof state.answers.patient !== "object"
+      ) {
+        state.answers.patient = {};
+      }
+
+      state.answers.patient.practitioner_id = practitionerId;
+      state.answers.patient.appointment_start = appointmentStart;
+      state.answers.patient.appointment_date = appointmentDate;
+
+      syncPayloadExposure();
+
+      return true;
+    }
+
+    async function ensureAutoNextAvailableSelection({
+      forceRefresh = false,
+      silent = false,
+    } = {}) {
+      if (!isNextAvailableMode()) return true;
+
+      const meta = state._nextAvailableAuto || {};
+
+      if (
+        meta.status === "pending" &&
+        meta.promise &&
+        !forceRefresh
+      ) {
+        return !!(await meta.promise);
+      }
+
+      if (!forceRefresh && meta.status === "ready") {
+        return true;
+      }
+
+      meta.status = "pending";
+      meta.error = null;
+
+      meta.promise = (async () => {
+        try {
+          const list = await fetchNextAvailableList({
+            forceRefresh,
+          });
+
+          const selected = list[0] || null;
+
+          if (
+            !selected ||
+            !applyAutoNextAvailableSelection(selected)
+          ) {
+            throw new Error(
+              "No next available appointment was returned."
+            );
+          }
+
+          meta.status = "ready";
+          meta.value = selected;
+          meta.error = null;
+
+          return true;
+        } catch (err) {
+          meta.status = "error";
+          meta.value = null;
+          meta.error = err;
+
+          if (!silent) {
+            console.error(
+              "[ES Headless] Failed to resolve next available appointment.",
+              err
+            );
+          }
+
+          return false;
+        } finally {
+          meta.promise = null;
+        }
+      })();
+
+      state._nextAvailableAuto = meta;
+
+      return !!(await meta.promise);
+    }
+
+    function scheduleAutoNextAvailablePrefetch() {
+      if (!isNextAvailableMode()) return;
+
+      const run = () => {
+        void ensureAutoNextAvailableSelection({
+          forceRefresh: true,
+          silent: true,
+        });
+      };
+
+      if (typeof window.requestIdleCallback === "function") {
+        window.requestIdleCallback(run, {
+          timeout: 1200,
+        });
+      } else {
+        setTimeout(run, 120);
+      }
+    }
+
+    scheduleAutoNextAvailablePrefetch();
+
+    function installNextAvailableSubmitGuard() {
+      if (!isNextAvailableMode()) return;
+
+      if (window.__esNextAvailableSubmitGuardInstalled) {
+        return;
+      }
+
+      const tryInstall = () => {
+        if (window.__esNextAvailableSubmitGuardInstalled) {
+          return true;
+        }
+
+        if (typeof window.submitBookingForm !== "function") {
+          return false;
+        }
+
+        const original = window.submitBookingForm;
+
+        const wrapped = async function (...args) {
+          const ok = await ensureAutoNextAvailableSelection({
+            forceRefresh: true,
+            silent: false,
+          });
+
+          if (!ok) {
+            const detail =
+              state._nextAvailableAuto?.error?.message ||
+              "Unable to auto-select next available time.";
+
+            const errorEl = args[1];
+
+            if (
+              errorEl &&
+              typeof errorEl === "object" &&
+              "textContent" in errorEl
+            ) {
+              errorEl.textContent = detail;
+            } else {
+              alert(detail);
+            }
+
+            return;
+          }
+
+          syncPayloadExposure();
+          return original.apply(this, args);
+        };
+
+        window.submitBookingForm = wrapped;
+        window.__esNextAvailableSubmitGuardInstalled = true;
+
+        return true;
+      };
+
+      if (tryInstall()) return;
+
+      let attempts = 0;
+
+      const timer = setInterval(() => {
+        attempts += 1;
+
+        if (tryInstall() || attempts > 80) {
+          clearInterval(timer);
+        }
+      }, 250);
+    }
+
+    installNextAvailableSubmitGuard();
+
+    ctx = {
+      state,
+      syncPayloadExposure,
+      APPT_PREFETCH_TTL,
+      getCurrentModuleId,
+      buildAuthedEndpointUrl,
+      syncAppointmentRuntimeModule,
+      isNextAvailableMode,
+      ensureAutoNextAvailableSelection,
+    };
+
+    return api;
+  }
+
+  function getStepDefinition() {
+    if (getMode() === "next_available") {
+      return null;
+    }
+
+    return {
+      key: "appointment_selection",
+      type: "appointmentSelection",
+      title: "Select Appointment",
+    };
+  }
+
+  function render() {
+    const c = requireContext();
+
+    return window.renderCalendar({
+      state: c.state,
+      syncAppointmentRuntimeModule: c.syncAppointmentRuntimeModule,
+      getCurrentModuleId: c.getCurrentModuleId,
+      buildAuthedEndpointUrl: c.buildAuthedEndpointUrl,
+      APPT_PREFETCH_TTL: c.APPT_PREFETCH_TTL,
+      syncPayloadExposure: c.syncPayloadExposure,
+    });
+  }
+
+  function validateAppointmentSelection() {
+    const patient =
+      requireContext().state.answers.patient || {};
+
+    if (!String(patient.practitioner_id || "").trim()) {
+      alert("Please select a practitioner.");
+      return false;
+    }
+
+    if (!String(patient.appointment_start || "").trim()) {
+      alert("Please select an appointment time.");
+      return false;
+    }
+
+    if (
+      patient.appointment_date &&
+      !/^\d{4}-\d{2}-\d{2}$/.test(
+        String(patient.appointment_date)
+      )
+    ) {
+      alert("Appointment date must be YYYY-MM-DD.");
+      return false;
+    }
+
+    return true;
+  }
+
+  function validatePatientDetails() {
+    const c = requireContext();
+
+    if (!c.isNextAvailableMode()) {
+      return true;
+    }
+
+    const patient = c.state.answers.patient || {};
+
+    const hasPractitioner = !!String(
+      patient.practitioner_id || ""
+    ).trim();
+
+    const hasAppointmentStart = !!String(
+      patient.appointment_start || ""
+    ).trim();
+
+    if (
+      (!hasPractitioner || !hasAppointmentStart) &&
+      c.state._nextAvailableAuto?.status === "error"
+    ) {
+      const detail =
+        c.state._nextAvailableAuto?.error?.message ||
+        "Unable to auto-select next available time.";
+
+      alert(detail);
+      return false;
+    }
+
+    return true;
+  }
+
+  function isPaymentSubmissionStep(step) {
+    const c = requireContext();
+
+    return c.isNextAvailableMode()
+      ? step?.type === "patientDetails"
+      : step?.type === "appointmentSelection";
+  }
+
+  function beforeNavigate({ nextStep } = {}) {
+    const c = requireContext();
+
+    if (
+      c.isNextAvailableMode() &&
+      nextStep?.type === "patientDetails"
+    ) {
+      void c.ensureAutoNextAvailableSelection({
+        forceRefresh: true,
+        silent: true,
+      });
+    }
+  }
+
+  function beforePayment() {
+    const c = requireContext();
+
+    if (!c.isNextAvailableMode()) {
+      return;
+    }
+
+    void c.ensureAutoNextAvailableSelection({
+      forceRefresh: true,
+      silent: true,
+    });
+  }
+
+  const api = {
+    init,
+    getMode,
+    getStepDefinition,
+    render,
+    validateAppointmentSelection,
+    validatePatientDetails,
+    isPaymentSubmissionStep,
+    beforeNavigate,
+    beforePayment,
+  };
+
+  window.EasyScriptsCalendar = api;
+
+  document.dispatchEvent(
+    new CustomEvent("es:calendar:ready", {
+      detail: {
+        calendar: api,
+      },
+    })
+  );
+})();
+</script>

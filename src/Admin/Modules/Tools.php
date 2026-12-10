@@ -7,6 +7,7 @@ use App\Admin\Modules\Settings\Credentials;
 use App\Client\Cliniko\CachedClientDecorator;
 use App\Model\AppointmentType;
 use App\Model\PatientFormTemplate;
+use App\Service\BookingFormTemplateCache;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -180,6 +181,7 @@ public static function renderPage(): void
     public static function handleCacheClear(): void
     {
         check_admin_referer('wp_cliniko_clear_cache');
+        BookingFormTemplateCache::invalidate();
 
         global $wpdb;
 

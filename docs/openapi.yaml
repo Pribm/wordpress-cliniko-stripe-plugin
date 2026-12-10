@@ -275,6 +275,7 @@ paths:
         '200': { $ref: '#/components/responses/PatientAccessVerifyResponse' }
         '403': { $ref: '#/components/responses/ApiError' }
         '422': { $ref: '#/components/responses/ApiError' }
+        '503': { $ref: '#/components/responses/ApiError' }
   /v2/patient-access/request-status:
     get:
       tags: [Patient access]
@@ -325,6 +326,18 @@ paths:
       summary: Get prefill from the latest completed appointment
       security: [{ patientAccessToken: [] }]
       parameters: [{ $ref: '#/components/parameters/PatientAccessTokenQuery' }]
+      responses:
+        '200': { $ref: '#/components/responses/PatientPrefillResponse' }
+        '403': { $ref: '#/components/responses/ApiError' }
+        '404': { $ref: '#/components/responses/ApiError' }
+  /v2/patient-access/rebooking-prefill:
+    get:
+      tags: [Patient access]
+      summary: Load saved details for a verified rebooking destination
+      description: Send the booking link's rebooking token in the X-ES-Patient-Access-Token header.
+      security: [{ patientAccessToken: [] }]
+      parameters:
+        - { name: page_id, in: query, required: true, schema: { type: integer, minimum: 1 } }
       responses:
         '200': { $ref: '#/components/responses/PatientPrefillResponse' }
         '403': { $ref: '#/components/responses/ApiError' }
@@ -701,9 +714,14 @@ components:
       properties: { attempt_id: { type: string }, attempt_token: { type: string } }
     PatientAccessRequest:
       type: object
-      required: [email, appointment_type_id]
+      required: [email]
+      anyOf:
+        - required: [appointment_type_id]
+        - required: [module_id]
+        - required: [flow]
       properties:
         email: { type: string, format: email }
+        flow: { type: string, enum: [rebooking], description: Request rebooking options across appointment types. }
         appointment_type_id: { $ref: '#/components/schemas/ClinikoId' }
         module_id: { $ref: '#/components/schemas/ClinikoId' }
         return_url: { type: string, format: uri }
@@ -883,11 +901,27 @@ components:
       description: Current attempt state.
       content: { application/json: { schema: { type: object, properties: { ok: { type: boolean }, attempt: { type: object, properties: { id: { type: string }, status: { type: string }, progress: { $ref: '#/components/schemas/Progress' }, payment: { $ref: '#/components/schemas/Payment' }, booking: { type: object, additionalProperties: true }, error: { type: string, nullable: true } } } } } } }
     PatientAccessRequestResponse:
-      description: Challenge issued and verification email sent.
+      description: A verification challenge was issued. Rebooking requests email a code when the address matches one patient.
       content: { application/json: { schema: { type: object, properties: { ok: { type: boolean }, message: { type: string }, challenge_token: { type: string }, expires_in: { type: integer, example: 600 }, request_id: { type: string } } } } }
     PatientAccessVerifyResponse:
-      description: Six-digit challenge accepted; access token is valid for 900 seconds.
-      content: { application/json: { schema: { type: object, properties: { ok: { type: boolean }, message: { type: string }, access_token: { type: string }, expires_in: { type: integer, example: 900 } } } } }
+      description: Six-digit challenge accepted. Rebooking challenges return choices with short-lived booking links.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              ok: { type: boolean }
+              message: { type: string }
+              access_token: { type: string }
+              expires_in: { type: integer, example: 900 }
+              choices:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    appointment_type_id: { $ref: '#/components/schemas/ClinikoId' }
+                    label: { type: string }
+                    url: { type: string, format: uri }
     PatientAccessRequestStatusResponse:
       description: Secure-link request state.
       content: { application/json: { schema: { type: object, properties: { ok: { type: boolean }, request_id: { type: string }, state: { type: string, enum: [pending, completed, expired] }, expires_in: { type: integer }, last_seen_at: { type: integer }, completed_at: { type: integer }, access_token: { type: string }, access_token_expires_in: { type: integer } } } } }

@@ -124,6 +124,21 @@ class PublicRequestGuard
         return true;
     }
 
+    /** @return bool|mixed */
+    public function allowRebookingRead(WP_REST_Request $request)
+    {
+        if (!$this->isSameOriginOrMissing($request)) {
+            return $this->deny('Forbidden origin.');
+        }
+
+        $token = trim((string) $request->get_header(self::PATIENT_ACCESS_TOKEN_HEADER));
+        if ($token === '' || $this->patientAccessTokens->validateRebookingAccess($token) === null) {
+            return $this->deny('This booking link is invalid or has expired. Request a new code or continue with this booking.');
+        }
+
+        return true;
+    }
+
     /**
      * Patient profile mutations use the same token and origin checks as reads.
      *

@@ -196,6 +196,7 @@ $expectedPublicRoutes = [
     ['v2', '/patient-access/appointments', 'GET', 'allowPatientAccessRead'],
     ['v2', '/patient-access/appointments/(?P<booking_id>[\w-]+)/prefill', 'GET', 'allowPatientAccessRead'],
     ['v2', '/patient-access/latest', 'GET', 'allowPatientAccessRead'],
+    ['v2', '/patient-access/rebooking-prefill', 'GET', 'allowRebookingRead'],
 ];
 
 assert_authenticated_patient_route(count($publicRoutes) === count($expectedPublicRoutes), 'Public/guest route count changed.');

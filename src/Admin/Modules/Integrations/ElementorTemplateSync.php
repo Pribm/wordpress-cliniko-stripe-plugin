@@ -3,6 +3,7 @@
 namespace App\Admin\Modules\Integrations;
 
 use App\Widgets\ClinikoForm\ReturnPolicySettingsRegistry;
+use App\Widgets\ClinikoForm\RebookingDestinations;
 use App\Widgets\ClinikoForm\Webhooks\WebhookSettingsRegistry;
 
 if (!defined('ABSPATH')) {
@@ -21,6 +22,7 @@ class ElementorTemplateSync
     {
         add_action('elementor/editor/after_save', [self::class, 'handleAfterSave'], 10, 2);
         add_action('deleted_post', [self::class, 'removeReturnPolicies']);
+        add_action('publish_page', [RebookingDestinations::class, 'claim']);
     }
 
     /**
@@ -33,6 +35,7 @@ class ElementorTemplateSync
     {
         WebhookSettingsRegistry::syncElementorPage($post_id, $editor_data);
         ReturnPolicySettingsRegistry::syncElementorPage($post_id, $editor_data);
+        RebookingDestinations::syncElementorPage($post_id, $editor_data);
         self::walkElements($editor_data);
     }
 

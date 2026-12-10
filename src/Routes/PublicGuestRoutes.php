@@ -179,5 +179,12 @@ final class PublicGuestRoutes
             'callback' => [$patientAccessController, 'latest'],
             'permission_callback' => [$guard, 'allowPatientAccessRead'],
         ]);
+
+        register_rest_route('v2', '/patient-access/rebooking-prefill', [
+            'methods' => 'GET',
+            'callback' => [$patientAccessController, 'rebookingPrefill'],
+            'permission_callback' => [$guard, 'allowRebookingRead'],
+            'args' => ['page_id' => ['type' => 'integer', 'minimum' => 1, 'required' => true]],
+        ]);
     }
 }

@@ -3,6 +3,7 @@ let paymentHandlerAttached = false;
 let stripeCardElement = null;
 let stripeErrorElement = null;
 let stripeElementsInstance = null;
+let stripeInitPromise = null;
 
 /**
  * Get or initialize Stripe instance.
@@ -18,6 +19,9 @@ function getStripe() {
  * Initialize the card element and error container.
  */
 async function initializeStripeElements() {
+  if (typeof window.Stripe !== "function") {
+    await loadClinikoFormScript("https://js.stripe.com/v3/");
+  }
   const stripe = getStripe();
 
   const mountPoint = document.getElementById("payment-element");
@@ -152,12 +156,19 @@ function handlePaymentAndFormSubmission(stripe) {
 /**
  * Main initializer: mounts Stripe Elements and binds the handler.
  */
-async function initStripe() {
-  if (typeof Stripe === "undefined") {
-    console.error("Stripe.js not loaded");
-    return false;
+function initStripe() {
+  if (stripeInitPromise) return stripeInitPromise;
+  const mountPoint = document.getElementById("payment-element");
+  if (stripeCardElement && mountPoint?.querySelector("iframe") && mountPoint.getAttribute("aria-busy") === "false") {
+    return Promise.resolve(true);
   }
+  stripeInitPromise = mountStripe().finally(() => {
+    stripeInitPromise = null;
+  });
+  return stripeInitPromise;
+}
 
+async function mountStripe() {
   try {
     const { stripe, readyPromise } = await initializeStripeElements();
     handlePaymentAndFormSubmission(stripe);
@@ -171,7 +182,7 @@ async function initStripe() {
     if (typeof window.hidePaymentLoader === "function") {
       window.hidePaymentLoader();
     } else {
-      jQuery.LoadingOverlay("hide");
+      window.jQuery?.LoadingOverlay?.("hide");
     }
 
     const fallbackError = document.createElement("div");

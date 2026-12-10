@@ -6,6 +6,7 @@ define('ABSPATH', __DIR__ . '/../');
 require __DIR__ . '/../vendor/autoload.php';
 
 use App\Service\BookingAttemptStore;
+use App\Service\PatientAccessTokenService;
 use App\Service\PublicRequestGuard;
 
 if (!class_exists('WP_REST_Request')) {
@@ -286,6 +287,21 @@ function test_patient_access_verify_is_rate_limited_without_limiting_status_poll
     }
 }
 
+function test_rebooking_read_requires_its_own_header_token(): void
+{
+    $tokens = new PatientAccessTokenService();
+    $guard = new PublicRequestGuard(new BookingAttemptStore(), $tokens);
+    $request = new WP_REST_Request('GET', '/v2/patient-access/rebooking-prefill');
+    $rebooking = $tokens->issueRebookingAccess('patient@example.test', '1', '2', '3', 4);
+    $request->set_params(['patient_access_token' => $rebooking]);
+    assert_true($guard->allowRebookingRead($request) instanceof WP_Error, 'Rebooking tokens belong in the request header.');
+    $request->set_header(PublicRequestGuard::PATIENT_ACCESS_TOKEN_HEADER, $tokens->issue('patient@example.test', '3', ['1']));
+    assert_true($guard->allowRebookingRead($request) instanceof WP_Error, 'A legacy patient-history token must not unlock rebooking.');
+    $request->set_header(PublicRequestGuard::PATIENT_ACCESS_TOKEN_HEADER, $rebooking);
+    assert_true($guard->allowRebookingRead($request) === true, 'A valid rebooking token must pass the rebooking route guard.');
+    assert_true($guard->allowPatientAccessRead($request) instanceof WP_Error, 'The rebooking token must not unlock legacy patient history.');
+}
+
 function run_test(string $name, callable $test): bool
 {
     reset_guard_state();
@@ -306,6 +322,7 @@ $tests = [
     'public_read_without_guard_token' => 'test_public_read_without_guard_token',
     'patient_access_request_is_rate_limited' => 'test_patient_access_request_is_rate_limited',
     'patient_access_verify_is_rate_limited_without_limiting_status_polling' => 'test_patient_access_verify_is_rate_limited_without_limiting_status_polling',
+    'rebooking_read_requires_its_own_header_token' => 'test_rebooking_read_requires_its_own_header_token',
 ];
 
 $passed = 0;

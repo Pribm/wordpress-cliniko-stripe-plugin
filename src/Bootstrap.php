@@ -4,6 +4,7 @@ namespace App;
 use ActionScheduler;
 use App\Admin\PluginFacade;
 use App\Debug\Runtime as DebugRuntime;
+use App\Service\BookingFormTemplateCache;
 use App\Service\PatientService;
 use App\Service\PatientLinkService;
 use App\Support\NextendRedirectCompatibility;
@@ -30,6 +31,9 @@ class Bootstrap {
 
         PatientService::registerHooks();
         PatientLinkService::registerHooks();
+        add_action('wpfc_delete_cache', [BookingFormTemplateCache::class, 'invalidate']);
+        add_action('update_option_wp_cliniko_api_key', [BookingFormTemplateCache::class, 'invalidate'], 10, 0);
+        add_action('delete_option_wp_cliniko_api_key', [BookingFormTemplateCache::class, 'invalidate'], 10, 0);
 
         new ApiRoutes();
         PluginFacade::init();

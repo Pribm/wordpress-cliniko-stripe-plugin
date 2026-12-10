@@ -88,60 +88,6 @@ function register_content_controls($widget)
         'condition' => ['show_back_button' => 'yes'],
     ]);
 
-    $widget->add_control('enable_patient_history_access', [
-        'label' => 'Enable Returning Patient Access',
-        'type' => Controls_Manager::SWITCHER,
-        'label_on' => 'Yes',
-        'label_off' => 'No',
-        'return_value' => 'yes',
-        'default' => 'no',
-        'separator' => 'before',
-        'condition' => ['appointment_source' => 'custom_form'],
-        'description' => 'Shows a secure "retrieve my past appointments" entry point that emails the patient a short-lived access link.',
-    ]);
-
-    $widget->add_control('patient_history_access_placement_mode', [
-        'label' => 'Returning Patient Access Placement',
-        'type' => Controls_Manager::SELECT,
-        'default' => 'first_question',
-        'options' => [
-            'first_question' => 'Before First Question',
-            'before_specific_question' => 'Before Specific Question',
-            'after_specific_question' => 'After Specific Question',
-        ],
-        'condition' => [
-            'appointment_source' => 'custom_form',
-            'enable_patient_history_access' => 'yes',
-        ],
-        'description' => 'Defaults to the first questionnaire block. Use a specific question anchor if you want to place it deeper in the form.',
-    ]);
-
-    $widget->add_control('patient_history_access_anchor_question', [
-        'label' => 'Question Anchor',
-        'type' => Controls_Manager::TEXT,
-        'placeholder' => 'Section Name :: Question Name',
-        'condition' => [
-            'appointment_source' => 'custom_form',
-            'enable_patient_history_access' => 'yes',
-            'patient_history_access_placement_mode!' => 'first_question',
-        ],
-        'description' => 'Use the exact question label, or "Section Name :: Question Name" to disambiguate duplicates. If blank or unmatched, the CTA falls back to the first question.',
-    ]);
-
-    $widget->add_control('patient_history_access_limit', [
-        'label' => 'Past Appointments Limit',
-        'type' => Controls_Manager::NUMBER,
-        'min' => 1,
-        'max' => 10,
-        'step' => 1,
-        'default' => 5,
-        'condition' => [
-            'appointment_source' => 'custom_form',
-            'enable_patient_history_access' => 'yes',
-        ],
-        'description' => 'Maximum number of past appointments to load from Cliniko for the secure retrieval panel.',
-    ]);
-
     $widget->end_controls_section();
 
     // ===============================
@@ -293,8 +239,9 @@ function get_cliniko_form_templates(?array $patientFormTemplates = null)
 
 function register_cliniko_form_controls($widget)
 {
-    $client = cliniko_client(true, 21600);
-    $templateModels = PatientFormTemplate::all($client);
+    $loadEditorOptions = is_admin() || Plugin::$instance->editor->is_edit_mode();
+    $client = $loadEditorOptions ? cliniko_client(true, 21600) : null;
+    $templateModels = $client ? PatientFormTemplate::all($client) : [];
     $templates = get_cliniko_form_templates($templateModels);
 
     $widget->start_controls_section('cliniko_form_section', [
@@ -416,7 +363,7 @@ function register_cliniko_form_controls($widget)
         'max' => 604800, // 7 days
         'step' => 60,
         'default' => 21600, // 6 hours
-        'description' => 'How long to cache Cliniko templates/appointment data for this widget.',
+        'description' => 'How long to cache appointment-type data for this widget. Form templates are refreshed when you clear the Cliniko API cache or purge all pages in WP Fastest Cache.',
     ]);
 
     $widget->add_control('cliniko_cache_refresh', [
@@ -694,16 +641,13 @@ function register_cliniko_form_controls($widget)
 
     // Appointment Types
     $module_options = ['' => 'Select an appointment type'];
-    $showPrices = is_admin() || Plugin::$instance->editor->is_edit_mode();
-    $modules = AppointmentType::all($client);
+    $modules = $client ? AppointmentType::all($client) : [];
     foreach ($modules as $mod) {
         $label = $mod->getName() . ' (' . $mod->getDurationInMinutes() . ' min)';
-        if ($showPrices) {
-            try {
-                $label .= ' · $' . number_format($mod->getBillableItemsFinalPrice(true) / 100, 2) . ' AUD';
-            } catch (\Throwable $error) {
-                $label .= ' · Price unavailable';
-            }
+        try {
+            $label .= ' · $' . number_format($mod->getBillableItemsFinalPrice(true) / 100, 2) . ' AUD';
+        } catch (\Throwable $error) {
+            $label .= ' · Price unavailable';
         }
         $module_options[$mod->getId()] = $label;
     }
@@ -714,6 +658,14 @@ function register_cliniko_form_controls($widget)
         'options' => $module_options,
         'default' => '2',
         'description' => 'Select the appointment type for this booking iframe',
+    ]);
+
+    $widget->add_control('rebooking_destination', [
+        'label' => 'Use this page for returning patients',
+        'type' => Controls_Manager::SWITCHER,
+        'return_value' => 'yes',
+        'description' => 'Send patients here when they rebook this appointment type. Publish the page and enable Returning Patient Access.',
+        'condition' => ['appointment_source' => 'custom_form', 'form_type' => 'headless'],
     ]);
 
     $widget->add_control('onpayment_success_redirect', [
@@ -744,14 +696,14 @@ function register_cliniko_form_controls($widget)
 
     $widget->end_controls_section();
 
-    register_cliniko_return_policy_controls($widget, $templateModels, $module_options);
+    register_cliniko_return_policy_controls($widget, $templateModels, $module_options, $loadEditorOptions);
 }
 
 /**
  * @param PatientFormTemplate[] $templates
  * @param array<string,string> $appointmentTypes
  */
-function register_cliniko_return_policy_controls($widget, array $templates, array $appointmentTypes): void
+function register_cliniko_return_policy_controls($widget, array $templates, array $appointmentTypes, bool $loadEditorOptions): void
 {
     $widget->start_controls_section('cliniko_return_policy_section', [
         'label' => 'Return Policy',
@@ -795,7 +747,8 @@ function register_cliniko_return_policy_controls($widget, array $templates, arra
     }
 
     $fields = ['' => 'Select a paragraph field'];
-    foreach (PatientCustomFieldService::getPatientFieldDefinitions() as $field) {
+    $fieldDefinitions = $loadEditorOptions ? PatientCustomFieldService::getPatientFieldDefinitions() : [];
+    foreach ($fieldDefinitions as $field) {
         if (in_array($field['cliniko_field_type'], ['paragraph', 'textarea'], true)) {
             $fields[$field['cliniko_field_token']] = esc_html($field['cliniko_section_name'] . ' → ' . $field['label']);
         }
@@ -818,6 +771,15 @@ function register_cliniko_return_policy_controls($widget, array $templates, arra
         'options' => array_map('esc_html', $appointmentTypes),
         'default' => '',
         'condition' => $enabled,
+    ]);
+
+    $widget->add_control('rebooking_return_policy_destination', [
+        'label' => 'Use this page for returning patients',
+        'type' => Controls_Manager::SWITCHER,
+        'return_value' => 'yes',
+        'default' => 'no',
+        'description' => 'Send patients here when they rebook the appointment type selected above. Publish the page and enable Returning Patient Access.',
+        'condition' => $enabled + ['form_type' => 'headless', 'return_policy_appointment_type!' => ''],
     ]);
 
     $widget->end_controls_section();

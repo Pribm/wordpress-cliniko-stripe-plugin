@@ -140,6 +140,43 @@ The widget starts checking the price after the answer and matching details are c
 
 In custom headless UIs, call `await window.ClinikoHeadlessCalendar.resolveBookingQuote({ content, patient })` after collecting the mapped answer and guest's booking details, before loading times. The helper can also read both values from the current headless payload when called with no argument. It reuses a recent quote for the same inputs and accepts `{ refresh: true }` as a second argument to request a fresh one. A shell that dispatches `es:headless:payload-updated` starts the quote in the background when the answer and matching details are complete. If your UI stores the selected slot separately, clear it and reload availability when the returned `appointment_type_id` changes.
 
+## Returning Patient Onboarding and Rebooking
+
+On a headless Custom Form page, open **Content > Onboarding** and enable **Returning Patient Access**. You can set the welcome text, button labels, and image in the same section. Edit the verification, appointment choices, and review copy under **Content > Returning Patient Flow**. Use **Style > Returning Patient Screen** for the visual settings.
+
+Publish the form and turn on **Use this page for returning patients** below the regular **Appointment Type**. If the form uses a return policy, the same switch below **Return Policy > Appointment type when matched** independently registers that Cliniko type against the same page. Review the active pages under **Cliniko + Stripe > Returning Patient Pages**.
+
+A confirmed Cliniko booking qualifies as soon as it is recorded, including an upcoming appointment. The flow lists configured appointment types for the verified patient and excludes cancelled bookings and no-shows. Patients receive a six-digit code and short-lived booking links. They can open a mapped form with their saved details or continue with the form they started on. The destination form applies its current questionnaire and return policy when the patient makes the new booking.
+
+The widget renders the returning-patient screen automatically. Use the compatible headless shell on the page so the screen can hand off to the booking form. The widget uses the root HTML template directly, so remove any older manual copy of that template from Elementor Custom Code.
+
+### Root HTML files
+
+| File | Role |
+| --- | --- |
+| [returningPatientCustomCode.html](returningPatientCustomCode.html) | Widget-rendered welcome screen, email verification, appointment selection, and saved-details review. |
+| [medicationSelectionCode.html](medicationSelectionCode.html) | Online Prescriptions medication selection. The **med**, **medicine**, and **medication** query parameters can prefill the medication and open the booking flow directly. |
+| [headless-form-return-pricing.html](headless-form-return-pricing.html) and [headless-legacy1.html](headless-legacy1.html) | Headless booking shell variants that expose **ClinikoHeadlessBridge**. |
+| [headless-shell-calendar.html](headless-shell-calendar.html) | Headless calendar rendering and availability UI. |
+| [loremipsum.html](loremipsum.html) | Styles for the custom headless booking shell. |
+
+### Local checks
+
+Run the rebooking, access, and return-price tests from the plugin directory. Use test fixtures for verification and booking tests.
+
+~~~sh
+php tests/patient_rebooking_test.php
+php tests/patient_access_challenge_test.php
+php tests/request_guard_test.php
+php tests/authenticated_patient_routes_test.php
+php tests/booking_attempt_flow_test.php
+php tests/booking_form_template_cache_test.php
+node tests/returning_patient_screen_test.js
+node tests/form_return_policy_quote_test.js
+~~~
+
+The template-cache test covers the booking form template cache and its refresh behavior.
+
 ## Custom Form Webhooks
 Custom-form widgets can send server-side webhook events to an external system without exposing webhook URLs, signing secrets, booking attempt tokens, payment tokens, or form payload templates to the browser.
 
@@ -176,7 +213,7 @@ Payload privacy:
 - `booking_attempt.id` is included as an operational identifier, but the private booking attempt token is not.
 
 ## Headless Mode (Custom Form)
-Headless mode renders no form UI. The Cliniko template is exposed so you can build your own UI while keeping the payment step intact.
+Headless mode exposes the Cliniko template so your own booking shell can render the form while using the plugin's payment step. When enabled, the plugin renders the returning-patient screen ahead of that shell.
 
 Where the template is exposed:
 - `formHandlerData.sections` (global JS object)

@@ -12,6 +12,7 @@ class PatientAccessTokenService
     public const CHALLENGE_TOKEN_TTL = 600;
     public const MAX_CHALLENGE_FAILURES = 3;
     public const HASH_FRAGMENT_KEY = 'es_patient_access_token';
+    public const REBOOKING_FRAGMENT_KEY = 'es_rebooking_token';
     public const QUERY_PARAM_KEY = 'patient_access_token';
 
     /**
@@ -43,10 +44,16 @@ class PatientAccessTokenService
         string $email,
         string $appointmentTypeId = '',
         array $patientIds = [],
-        array $latestContext = []
+        array $latestContext = [],
+        bool $rebooking = false
     ): array
     {
         $code = $this->randomNumericCode();
+        if ($rebooking) {
+            // Cliniko IDs are int64 strings. Keep the browser's challenge length independent of whether an email matches.
+            $patientId = (string) ($patientIds[0] ?? '');
+            $patientIds = [str_pad(ctype_digit($patientId) ? $patientId : '0', 20, '0', STR_PAD_LEFT)];
+        }
         $token = $this->issueScopedPayload(
             $email,
             $appointmentTypeId,
@@ -54,7 +61,7 @@ class PatientAccessTokenService
             $latestContext,
             'patient-access-code',
             self::CHALLENGE_TOKEN_TTL,
-            ['code' => $code]
+            $rebooking ? ['code' => $code, 'rebooking' => true] : ['code' => $code]
         );
 
         return [
@@ -62,6 +69,31 @@ class PatientAccessTokenService
             'code' => $code,
             'expires_in' => self::CHALLENGE_TOKEN_TTL,
         ];
+    }
+
+    public function issueRebookingAccess(
+        string $email,
+        string $patientId,
+        string $bookingId,
+        string $appointmentTypeId,
+        int $pageId
+    ): string {
+        return $this->issueScopedPayload(
+            $email,
+            $appointmentTypeId,
+            [$patientId],
+            ['booking_id' => $bookingId],
+            'patient-rebooking',
+            self::ACCESS_TOKEN_TTL,
+            ['page_id' => $pageId]
+        );
+    }
+
+    /** @return array<string,mixed>|null */
+    public function validateRebookingAccess(string $token): ?array
+    {
+        $payload = $this->decryptPayload($token);
+        return is_array($payload) ? $this->normalizeValidatedPayload($payload, 'patient-rebooking', false) : null;
     }
 
     /**
@@ -321,10 +353,21 @@ class PatientAccessTokenService
         return $this->buildMagicLinkUrl($returnUrl, $token, $extraParams, true);
     }
 
+    public function buildRebookingLink(string $url, string $token): string
+    {
+        return $this->buildMagicLinkUrl($url, $token, [], true, self::REBOOKING_FRAGMENT_KEY);
+    }
+
     /**
      * @param array<string,scalar|null> $extraParams
      */
-    private function buildMagicLinkUrl(string $returnUrl, string $token, array $extraParams, bool $useHash): string
+    private function buildMagicLinkUrl(
+        string $returnUrl,
+        string $token,
+        array $extraParams,
+        bool $useHash,
+        string $fragmentKey = self::HASH_FRAGMENT_KEY
+    ): string
     {
         $base = $this->normalizeReturnUrl($returnUrl);
         if ($token === '') {
@@ -353,7 +396,7 @@ class PatientAccessTokenService
             $params[self::QUERY_PARAM_KEY] = $token;
             unset($params['access_token']);
         } else {
-            $params[self::HASH_FRAGMENT_KEY] = $token;
+            $params[$fragmentKey] = $token;
         }
 
         foreach ($extraParams as $key => $value) {

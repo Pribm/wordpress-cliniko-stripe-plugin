@@ -11,6 +11,7 @@ class Settings
     public static function init(): void
     {
         add_action('admin_menu', [self::class, 'addSettingsPage']);
+        RebookingPages::init();
     }
 
     public static function addSettingsPage(): void

@@ -1,0 +1,45 @@
+<?php
+/** @var array<string,string> $copy */
+/** @var int $pageId */
+/** @var bool $isEditor */
+/** @var string $template */
+/** @var string|null $imageMarkup */
+/** @var array<string,int> $destinations */
+?>
+<?php foreach ($destinations as $type => $destination) : ?>
+    <?php if ($destination > 0 && $destination !== $pageId) : ?>
+        <p><?php echo esc_html(sprintf('Returning patients for the %s are sent to %s.', $type, get_the_title($destination))); ?>
+            <?php if (current_user_can('manage_options')) : ?>
+                <a href="<?php echo esc_url(\App\Admin\Modules\Settings\RebookingPages::url()); ?>">Manage booking destinations</a>
+            <?php endif; ?>
+        </p>
+    <?php endif; ?>
+<?php endforeach; ?>
+<?php
+$attributes = 'data-es-hpr-widget data-es-hpr-page-id="' . esc_attr((string) $pageId) . '"';
+$attributes .= $isEditor ? ' data-es-hpr-editor' : ' hidden';
+
+$screen = preg_replace_callback(
+    '/<!-- es-hpr:([a-z_]+) -->(.*?)<!-- \/es-hpr -->/s',
+    static function (array $slot) use ($copy, $imageMarkup): string {
+        if ($slot[1] === 'welcome_image') {
+            return $imageMarkup ?? $slot[2];
+        }
+
+        if (!array_key_exists($slot[1], $copy)) {
+            return $slot[2];
+        }
+
+        // The appointment name is added by the ready headless form.
+        return esc_html(str_replace('{current_appointment_type}', 'an appointment', $copy[$slot[1]]));
+    },
+    $template
+);
+
+echo strtr($screen ?? $template, [
+    'data-es-hpr-widget hidden' => $attributes,
+    '<!-- es-hpr-config -->' => '<script type="application/json" data-es-hpr-copy>'
+        . wp_json_encode($copy, JSON_HEX_TAG | JSON_HEX_AMP)
+        . '</script>',
+]);
+

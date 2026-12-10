@@ -4,7 +4,7 @@ namespace App\Controller;
 use App\Infra\JobDispatcher;
 use App\Model\AppointmentType;
 use App\Model\AvailableTimes;
-use App\Model\PatientFormTemplate;
+use App\Service\BookingFormTemplateCache;
 use App\Service\ClinikoService;
 use App\Service\PatientFormPayloadSanitizer;
 use App\Validator\PatientFormValidator;
@@ -148,7 +148,7 @@ class ClinikoController
             ], 422);
         }
 
-        $template = PatientFormTemplate::find($templateId, cliniko_client(!$forceRefresh));
+        $template = BookingFormTemplateCache::find($templateId, $forceRefresh);
         if (!$template) {
             return new WP_REST_Response([
                 'success' => false,
