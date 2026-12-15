@@ -72,7 +72,7 @@ class BookingAttemptController
     {
         $body = json_decode($request->get_body(), true) ?: $request->get_params();
         $attemptId = trim((string) ($body['attempt_id'] ?? ''));
-        $result = $this->service->finalize($attemptId);
+        $result = $this->service->finalize($attemptId, $request->get_file_params());
         return new WP_REST_Response($this->withoutMeta($result), (int) ($result['status'] ?? 500));
     }
 

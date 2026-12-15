@@ -4,6 +4,7 @@ namespace App\Admin;
 
 use App\Admin\Modules\AccountBuilders\AccountBuilders;
 use App\Admin\Modules\Settings\Credentials;
+use App\Admin\Modules\ApiAccess\ApiAccess;
 use App\Admin\Modules\Debug;
 use App\Admin\Modules\Integrations\ElementorTemplateSync;
 use App\Admin\Modules\AccountBuilders\Forms\PatientAccountForms;
@@ -24,6 +25,7 @@ use App\Admin\Modules\UserGuide;
 use App\Workers\BookingAttemptCleanupWorker;
 use App\Workers\BookingReturnHistoryWorker;
 use App\Workers\ClinikoPatientFormWorker;
+use App\Workers\ClinikoFormTemplateCacheWorker;
 use App\Workers\ClinikoSchedulingWorker;
 use App\Widgets\ClinikoForm\Webhooks\WebhookDeliveryWorker;
 use App\Admin\Modules\AccountBuilders\Shortcodes\PatientVariables;
@@ -64,12 +66,15 @@ class PluginFacade
             BookingReturnHistoryWorker::register();
             ClinikoSchedulingWorker::register();
             ClinikoPatientFormWorker::register();
+            ClinikoFormTemplateCacheWorker::register();
             WebhookDeliveryWorker::register();
         });
 
+        AdminWorkspace::init();
         ElementorTemplateSync::init();
         Settings::init();
         Credentials::init();
+        ApiAccess::init();
         AccountBuilders::init();
         ShortcodeCatalog::init();
         PatientAccountForms::init();

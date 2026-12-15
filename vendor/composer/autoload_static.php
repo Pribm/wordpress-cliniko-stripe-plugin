@@ -4,7 +4,7 @@
 
 namespace Composer\Autoload;
 
-class ComposerStaticInit60be2d7759b7e12e095bb59c1520cb1a
+class ComposerStaticInit4cd19a4825c8252a1928ca2e68b14a92
 {
     public static $files = array (
         '6e3fae29631ef280660b3cdad06f25a8' => __DIR__ . '/..' . '/symfony/deprecation-contracts/function.php',
@@ -39,6 +39,10 @@ class ComposerStaticInit60be2d7759b7e12e095bb59c1520cb1a
             'GuzzleHttp\\Psr7\\' => 16,
             'GuzzleHttp\\Promise\\' => 19,
             'GuzzleHttp\\' => 11,
+        ),
+        'F' =>
+        array (
+            'Firebase\\JWT\\' => 13,
         ),
         'A' =>
         array (
@@ -96,6 +100,10 @@ class ComposerStaticInit60be2d7759b7e12e095bb59c1520cb1a
         'GuzzleHttp\\' =>
         array (
             0 => __DIR__ . '/..' . '/guzzlehttp/guzzle/src',
+        ),
+        'Firebase\\JWT\\' =>
+        array (
+            0 => __DIR__ . '/..' . '/firebase/php-jwt/src',
         ),
         'App\\Core\\Framework\\' =>
         array (
@@ -175,9 +183,9 @@ class ComposerStaticInit60be2d7759b7e12e095bb59c1520cb1a
     public static function getInitializer(ClassLoader $loader)
     {
         return \Closure::bind(function () use ($loader) {
-            $loader->prefixLengthsPsr4 = ComposerStaticInit60be2d7759b7e12e095bb59c1520cb1a::$prefixLengthsPsr4;
-            $loader->prefixDirsPsr4 = ComposerStaticInit60be2d7759b7e12e095bb59c1520cb1a::$prefixDirsPsr4;
-            $loader->classMap = ComposerStaticInit60be2d7759b7e12e095bb59c1520cb1a::$classMap;
+            $loader->prefixLengthsPsr4 = ComposerStaticInit4cd19a4825c8252a1928ca2e68b14a92::$prefixLengthsPsr4;
+            $loader->prefixDirsPsr4 = ComposerStaticInit4cd19a4825c8252a1928ca2e68b14a92::$prefixDirsPsr4;
+            $loader->classMap = ComposerStaticInit4cd19a4825c8252a1928ca2e68b14a92::$classMap;
 
         }, null, ClassLoader::class);
     }
