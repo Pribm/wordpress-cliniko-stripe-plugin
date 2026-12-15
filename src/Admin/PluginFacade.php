@@ -25,6 +25,7 @@ use App\Admin\Modules\UserGuide;
 use App\Workers\BookingAttemptCleanupWorker;
 use App\Workers\BookingReturnHistoryWorker;
 use App\Workers\ClinikoPatientFormWorker;
+use App\Workers\ClinikoFormTemplateCacheWorker;
 use App\Workers\ClinikoSchedulingWorker;
 use App\Widgets\ClinikoForm\Webhooks\WebhookDeliveryWorker;
 use App\Admin\Modules\AccountBuilders\Shortcodes\PatientVariables;
@@ -65,6 +66,7 @@ class PluginFacade
             BookingReturnHistoryWorker::register();
             ClinikoSchedulingWorker::register();
             ClinikoPatientFormWorker::register();
+            ClinikoFormTemplateCacheWorker::register();
             WebhookDeliveryWorker::register();
         });
 

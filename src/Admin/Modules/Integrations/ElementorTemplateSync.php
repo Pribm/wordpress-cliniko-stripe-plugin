@@ -3,6 +3,7 @@
 namespace App\Admin\Modules\Integrations;
 
 use App\Widgets\ClinikoForm\ReturnPolicySettingsRegistry;
+use App\Widgets\ClinikoForm\GuestBookingCaseSettingsRegistry;
 use App\Widgets\ClinikoForm\Webhooks\WebhookSettingsRegistry;
 
 if (!defined('ABSPATH')) {
@@ -33,12 +34,14 @@ class ElementorTemplateSync
     {
         WebhookSettingsRegistry::syncElementorPage($post_id, $editor_data);
         ReturnPolicySettingsRegistry::syncElementorPage($post_id, $editor_data);
+        GuestBookingCaseSettingsRegistry::syncElementorPage($post_id, $editor_data);
         self::walkElements($editor_data);
     }
 
     public static function removeReturnPolicies(int $postId): void
     {
         ReturnPolicySettingsRegistry::syncElementorPage($postId, []);
+        GuestBookingCaseSettingsRegistry::syncElementorPage($postId, []);
     }
 
     /**

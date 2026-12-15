@@ -39,7 +39,7 @@ function reportClinikoNetworkFailure(error) {
   }
 }
 
-document.addEventListener("DOMContentLoaded", () => {
+function initializeClinikoFormHandler() {
   isPaymentEnabled = Boolean(formHandlerData.is_payment_enabled);
   stripeInitStarted = false;
   steps = document.querySelectorAll(".form-step");
@@ -62,7 +62,13 @@ document.addEventListener("DOMContentLoaded", () => {
 
   initReturnPolicyQuotePrefetch();
   initPatientHistoryAccess();
-});
+}
+
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", initializeClinikoFormHandler, { once: true });
+} else {
+  initializeClinikoFormHandler();
+}
 
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) {
@@ -3840,6 +3846,12 @@ function initPatientHistoryAccess() {
     },
   };
 
+  document.dispatchEvent(
+    new CustomEvent("es:patient-history:ready", {
+      detail: { access: window.ClinikoPatientHistoryAccess },
+    })
+  );
+
   bindPatientHistoryChoiceButtons();
   bindPatientHistoryRequestButton();
   bindPatientHistoryVerifyButton();
@@ -6020,8 +6032,9 @@ function mountForm() {
  * @param {boolean} isClinikoIframe
  * @param {{ patientBookedTime?: string|Date, attemptId?: string, attemptToken?: string }} opts
  */
-function buildRequestHeaders(attemptToken = "") {
-  const headers = { "Content-Type": "application/json" };
+function buildRequestHeaders(attemptToken = "", includeJsonContentType = true) {
+  const headers = {};
+  if (includeJsonContentType) headers["Content-Type"] = "application/json";
   const attempt = String(attemptToken || "").trim();
   const restNonce = String(formHandlerData?.rest_nonce || "").trim();
 
@@ -6051,6 +6064,78 @@ async function postJsonExpectJson(url, payload, attemptToken = "") {
     reportClinikoNetworkFailure(error);
     throw error;
   }
+}
+
+async function postFormDataExpectJson(url, formData, attemptToken = "") {
+  try {
+    const response = await fetch(url, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: buildRequestHeaders(attemptToken, false),
+      body: formData,
+    });
+
+    const result = await response.json().catch(() => ({}));
+    reportClinikoConnection(response, result);
+    return { response, result };
+  } catch (error) {
+    reportClinikoNetworkFailure(error);
+    throw error;
+  }
+}
+
+async function getGuestBookingAttachments(formElement) {
+  if (!formHandlerData?.guest_case_attachments?.enabled) return [];
+
+  let provided;
+  if (isHeadless || !formElement) {
+    if (typeof window.clinikoGetHeadlessAttachments === "function") {
+      provided = await window.clinikoGetHeadlessAttachments();
+    } else {
+      provided = window.clinikoHeadlessAttachments || [];
+    }
+  } else {
+    provided = formElement.querySelector("#cliniko-guest-attachments")?.files || [];
+  }
+
+  if (!provided) return [];
+  const files = Array.isArray(provided)
+    ? provided
+    : (typeof provided[Symbol.iterator] === "function" ? Array.from(provided) : []);
+  if (!files.every((file) => typeof File !== "undefined" && file instanceof File)) {
+    throw new Error("Provide browser File objects for headless attachments.");
+  }
+  return files;
+}
+
+function validateGuestBookingAttachments(files) {
+  const config = formHandlerData?.guest_case_attachments || {};
+  const maxFiles = Math.max(1, Number(config.max_files) || 5);
+  const maxBytes = Math.max(1, Number(config.max_file_size_bytes) || 10 * 1024 * 1024);
+  const maxTotalBytes = Math.max(1, Number(config.max_total_size_bytes) || 50 * 1024 * 1024);
+  if (files.length > maxFiles) return `Choose no more than ${maxFiles} files.`;
+
+  const allowedExtensions = new Set(["pdf", "jpg", "jpeg", "png", "heic", "doc", "docx", "txt"]);
+  let totalBytes = 0;
+  for (const file of files) {
+    if (Number(file.size) < 1 || Number(file.size) > maxBytes) {
+      return `Each file must be no larger than ${config.max_file_size_mb || Math.floor(maxBytes / (1024 * 1024))} MB.`;
+    }
+    const extension = String(file.name).split(".").pop().toLowerCase();
+    if (!allowedExtensions.has(extension)) {
+      return "Choose a PDF, image, Word document, or plain text file.";
+    }
+    totalBytes += Number(file.size);
+    if (totalBytes > maxTotalBytes) return "The combined size of your files cannot exceed 50 MB.";
+  }
+  return "";
+}
+
+function showGuestBookingAttachmentError(message, errorEl) {
+  const attachmentError = document.getElementById("cliniko-guest-attachments-error");
+  if (attachmentError) attachmentError.textContent = message;
+  if (errorEl) errorEl.textContent = message;
+  else showToast(message, "error");
 }
 
 async function getJsonExpectJson(url, attemptToken = "") {
@@ -6331,6 +6416,22 @@ async function submitBookingForm(
 
   const content = normalizeContentForSubmission(parsed?.content || {});
   const parsedPatient = normalizePatientForSubmission(parsed?.patient || {});
+  let guestBookingAttachments = [];
+  try {
+    guestBookingAttachments = await getGuestBookingAttachments(formElement);
+  } catch (error) {
+    showGuestBookingAttachmentError(
+      error?.message || "The selected files could not be read. Please choose them again.",
+      errorEl
+    );
+    return;
+  }
+  const attachmentError = validateGuestBookingAttachments(guestBookingAttachments);
+  if (attachmentError) {
+    showGuestBookingAttachmentError(attachmentError, errorEl);
+    return;
+  }
+
   // In authenticated mode, only scheduling information leaves the browser.
   // The server resolves every patient identity field from the verified account.
   let patient = useAuthenticatedPatientBooking
@@ -6410,6 +6511,9 @@ async function submitBookingForm(
       : patient,
     moduleId: String(formHandlerData.module_id || ""),
     patient_form_template_id: String(formHandlerData.patient_form_template_id || ""),
+    guest_case_attachments_id: formHandlerData?.guest_case_attachments?.enabled
+      ? String(formHandlerData.guest_case_attachments.id || "")
+      : null,
     headless_patient_fields: headlessPatientFields.length ? headlessPatientFields : null,
     ...getReturnPolicyBookingFields(),
 
@@ -6622,14 +6726,25 @@ async function submitBookingForm(
     let finalizeResponse;
     let finalizeResult;
     try {
-      ({ response: finalizeResponse, result: finalizeResult } = await postJsonExpectJson(
-        formHandlerData.booking_attempt_finalize_url,
-        {
-          attempt_id: attemptId,
-          attempt_token: attemptToken,
-        },
-        attemptToken
-      ));
+      if (guestBookingAttachments.length) {
+        const finalizeFormData = new FormData();
+        finalizeFormData.append("attempt_id", attemptId);
+        finalizeFormData.append("attempt_token", attemptToken);
+        guestBookingAttachments.forEach((file) => {
+          finalizeFormData.append("attachments[]", file, file.name);
+        });
+        ({ response: finalizeResponse, result: finalizeResult } = await postFormDataExpectJson(
+          formHandlerData.booking_attempt_finalize_url,
+          finalizeFormData,
+          attemptToken
+        ));
+      } else {
+        ({ response: finalizeResponse, result: finalizeResult } = await postJsonExpectJson(
+          formHandlerData.booking_attempt_finalize_url,
+          { attempt_id: attemptId, attempt_token: attemptToken },
+          attemptToken
+        ));
+      }
     } finally {
       stopAttemptStatusPolling();
     }

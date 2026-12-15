@@ -200,7 +200,8 @@ public static function renderPage(): void
              WHERE option_name LIKE '_transient_cliniko_api_%'
                 OR option_name LIKE '_transient_timeout_cliniko_api_%'
                 OR option_name LIKE '_transient_cliniko_cal_sum_%'
-                OR option_name LIKE '_transient_timeout_cliniko_cal_sum_%'"
+                OR option_name LIKE '_transient_timeout_cliniko_cal_sum_%'
+                OR option_name LIKE 'cliniko_form_template_stale_%'"
         );
 
         wp_redirect(add_query_arg(['page' => 'wp-cliniko-tools', 'cache_cleared' => '1'], admin_url('admin.php')));

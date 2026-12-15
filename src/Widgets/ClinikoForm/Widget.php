@@ -585,6 +585,8 @@ class Widget extends Widget_Base
       $sections = [];
       $sections_loaded = false;
     }
+    $formStructureSource = $templateModel ? $templateModel->getDataSource() : 'unavailable';
+    $formStructureReady = $templateModel !== null && $sections_loaded;
 
     $returnPolicyConfig = null;
     if ($returnPolicyEnabled) {
@@ -605,6 +607,32 @@ class Widget extends Widget_Base
       ];
       if ($is_editor && !$question) {
         echo '<p>Please select the return policy question, history field, and return appointment type, then save the page.</p>';
+      }
+    }
+
+    $guestCaseAttachmentConfig = null;
+    if (GuestBookingCaseSettingsRegistry::isEnabled($settings)) {
+      $document = Plugin::$instance->documents->get_current();
+      $postId = $document ? (int) $document->get_main_id() : (int) get_the_ID();
+      $contextId = GuestBookingCaseSettingsRegistry::contextId($postId, $this->get_id());
+      $savedConfig = GuestBookingCaseSettingsRegistry::findForBooking(
+        $contextId,
+        (string) ($settings['module_id'] ?? ''),
+        (string) $form_template_id
+      );
+      if ($savedConfig) {
+        $maxFiles = max(1, min(10, (int) ($savedConfig['max_files'] ?? 5)));
+        $maxFileSizeMb = max(1, min(25, (int) ($savedConfig['max_file_size_mb'] ?? 10)));
+        $guestCaseAttachmentConfig = [
+          'enabled' => true,
+          'id' => $contextId,
+          'max_files' => $maxFiles,
+          'max_file_size_bytes' => $maxFileSizeMb * 1024 * 1024,
+          'max_file_size_mb' => $maxFileSizeMb,
+          'max_total_size_bytes' => 50 * 1024 * 1024,
+        ];
+      } elseif ($is_editor) {
+        echo '<p>Please save this page to activate the initial case and attachment settings.</p>';
       }
     }
 
@@ -772,6 +800,9 @@ class Widget extends Widget_Base
       [
         'sections' => $sections ?? [],
         'submission_template' => $submission_template,
+        'form_structure_ready' => $formStructureReady,
+        'form_structure_source' => $formStructureSource,
+        'form_structure_is_stale' => $formStructureSource === 'stale-cache',
         'headless_patient_fields' => $headlessPatientFields,
         'btn_bg' => esc_attr($settings['accent_color'] ?? $settings['form_button_color'] ?? '#0073e6'),
         'btn_text' => esc_attr($settings['form_button_text_color'] ?? '#ffffff'),
@@ -820,6 +851,7 @@ class Widget extends Widget_Base
         'form_type' => $form_type,
         'is_headless' => $is_headless,
         'return_policy' => $returnPolicyConfig,
+        'guest_case_attachments' => $guestCaseAttachmentConfig,
         // expose gateway selection for frontend handlers (keeps original casing if present)
         'custom_form_payment' => $settings['custom_form_payment'] ?? 'stripe',
         'appointment_time_selection' => $settings['appointment_time_selection'] ?? 'calendar',

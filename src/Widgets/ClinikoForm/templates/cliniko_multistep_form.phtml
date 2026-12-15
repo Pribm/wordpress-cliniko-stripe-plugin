@@ -972,6 +972,21 @@ $renderPatientHistoryAccessForQuestion = static function (
     <?php endif; ?>
   </div>
 
+  <?php if (!empty($guestCaseAttachmentConfig['enabled'])): ?>
+    <div class="guest-case-attachments" style="margin: 20px 0; padding: 16px; border: 1px solid #e2e8f0; border-radius: 8px;">
+      <label class="field-label" for="cliniko-guest-attachments"><strong>Attach documents to your appointment (optional)</strong></label>
+      <p style="margin: 6px 0 10px;">Files are added to your patient profile and the case linked to this appointment. You can add up to <?= (int) $guestCaseAttachmentConfig['max_files'] ?> files, <?= (int) $guestCaseAttachmentConfig['max_file_size_mb'] ?> MB each (50 MB combined).</p>
+      <input
+        id="cliniko-guest-attachments"
+        name="attachments[]"
+        type="file"
+        multiple
+        accept=".pdf,.jpg,.jpeg,.png,.heic,.doc,.docx,.txt"
+        aria-describedby="cliniko-guest-attachments-error" />
+      <div id="cliniko-guest-attachments-error" class="field-error" role="alert" aria-live="polite"></div>
+    </div>
+  <?php endif; ?>
+
   <div class="form-actions">
     <button
       type="button"
