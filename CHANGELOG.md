@@ -1,3 +1,13 @@
+## [2.3.0] - 2026-12-15
+
+### Added
+- Custom booking widgets can optionally create an initial Cliniko patient case, link it to the new appointment, and attach guest-uploaded files to both the patient and case. The setting supports regular and headless form submissions.
+- Template imports detect localhost, loopback IPv4, and loopback IPv6 URLs anywhere in imported data, including redirects and embedded HTML, CSS, and JavaScript. Administrators can replace them before saving while preserving URL paths, queries, and fragments.
+
+### Changed
+- Patient form templates are served from the cache immediately; stale structures remain available during a background refresh. The widget reports whether its form structure came from Cliniko, the fresh cache, or the stale cache.
+- Headless form initialization publishes readiness and cache-source information so custom integrations can use prepared data without repeatedly checking for it.
+
 ## [Unreleased]
 
 ## [2.2.0] - 2026-11-26

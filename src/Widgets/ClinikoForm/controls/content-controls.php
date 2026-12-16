@@ -88,6 +88,46 @@ function register_content_controls($widget)
         'condition' => ['show_back_button' => 'yes'],
     ]);
 
+    // Returning patient controls live in returning-patient-controls.php.
+    $widget->add_control('enable_initial_case_attachments', [
+        'label' => 'Create Initial Case and Allow File Uploads',
+        'type' => Controls_Manager::SWITCHER,
+        'label_on' => 'Yes',
+        'label_off' => 'No',
+        'return_value' => 'yes',
+        'default' => 'no',
+        'separator' => 'before',
+        'condition' => ['appointment_source' => 'custom_form'],
+        'description' => 'Creates an initial Cliniko patient case for each completed booking, links the appointment to it, and lets the patient add documents to their patient profile and case.',
+    ]);
+
+    $widget->add_control('initial_case_max_files', [
+        'label' => 'Maximum Files per Booking',
+        'type' => Controls_Manager::NUMBER,
+        'min' => 1,
+        'max' => 10,
+        'step' => 1,
+        'default' => 5,
+        'condition' => [
+            'appointment_source' => 'custom_form',
+            'enable_initial_case_attachments' => 'yes',
+        ],
+    ]);
+
+    $widget->add_control('initial_case_max_file_size_mb', [
+        'label' => 'Maximum File Size (MB)',
+        'type' => Controls_Manager::NUMBER,
+        'min' => 1,
+        'max' => 25,
+        'step' => 1,
+        'default' => 10,
+        'condition' => [
+            'appointment_source' => 'custom_form',
+            'enable_initial_case_attachments' => 'yes',
+        ],
+        'description' => 'Applied separately to each file. The hosting provider may also enforce a lower upload limit.',
+    ]);
+
     $widget->end_controls_section();
 
     // ===============================
@@ -406,6 +446,8 @@ function register_cliniko_form_controls($widget)
             '<strong>Submitting</strong><br>' .
             'Provide a payload with <code>patient</code> and <code>content</code> and expose it as <code>window.clinikoHeadlessPayload</code> or <code>window.clinikoGetHeadlessPayload()</code>.<br>' .
             'The payment step will call <code>submitBookingForm(...)</code> and use that payload automatically. Headless submissions will fail fast if a registered custom field is invalid.<br><br>' .
+            '<strong>Initial case files</strong><br>' .
+            'If enabled on the widget, provide selected browser <code>File</code> objects through <code>window.clinikoHeadlessAttachments</code> or <code>window.clinikoGetHeadlessAttachments()</code>. Return a <code>File[]</code>; the widget sends these with final booking confirmation and links them to the new patient case.<br><br>' .
             '<strong>Submission template</strong><br>' .
             'A backend-ready skeleton is available at <code>formHandlerData.submission_template</code> or in the <code>.cliniko-form-submission-template-json</code> script tag. The custom field registry is exposed at <code>formHandlerData.headless_patient_fields</code>.<br><br>' .
             '<strong>Headless calendar helpers</strong><br>' .

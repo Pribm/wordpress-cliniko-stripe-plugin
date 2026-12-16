@@ -15,6 +15,8 @@ abstract class AbstractModel
 
     protected ApiClientInterface $client;
 
+    protected string $dataSource = 'unknown';
+
     public function __construct(?object $dto, ApiClientInterface $client)
     {
         $this->dto = $dto;
@@ -108,6 +110,11 @@ abstract class AbstractModel
         return $this->dto;
     }
 
+    public function getDataSource(): string
+    {
+        return $this->dataSource;
+    }
+
     // -----------------------------
     // Static CRUD
     // -----------------------------
@@ -141,7 +148,10 @@ abstract class AbstractModel
         /** @var object $dto */
         $dto = $dtoClass::fromArray($response->data);
 
-        return static::newInstance($dto, $client);
+        $model = static::newInstance($dto, $client);
+        $model->dataSource = $response->source;
+
+        return $model;
     }
 
     /**
@@ -548,6 +558,7 @@ abstract class AbstractModel
             'error' => $response->error,
             'status_code' => $response->statusCode,
             'response_data' => $response->data,
+            'raw_body' => $response->rawBody,
         ];
     }
 }

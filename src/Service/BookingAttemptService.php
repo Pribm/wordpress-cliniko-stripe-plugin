@@ -3,6 +3,7 @@
 namespace App\Service;
 
 use App\Admin\Modules\Settings\Credentials;
+use App\Contracts\ApiClientInterface;
 use App\Debug\Runtime;
 use App\DTO\CreatePatientDTO;
 use App\DTO\CreatePatientFormDTO;
@@ -12,6 +13,7 @@ use App\Model\AvailableTimes;
 use App\Model\Booking;
 use App\Model\IndividualAppointment;
 use App\Model\Patient;
+use App\Model\PatientCase;
 use App\Model\PatientForm;
 use App\Model\PatientFormTemplate;
 use App\Support\Auth;
@@ -19,6 +21,7 @@ use App\Exception\ApiException;
 use App\Validator\AppointmentRequestValidator;
 use App\Validator\PatientFormValidator;
 use App\Widgets\ClinikoForm\ReturnPolicySettingsRegistry;
+use App\Widgets\ClinikoForm\GuestBookingCaseSettingsRegistry;
 use App\Widgets\ClinikoForm\Webhooks\WebhookDispatchService;
 use App\Widgets\ClinikoForm\Webhooks\WebhookSettingsRegistry;
 use App\Workers\BookingReturnHistoryWorker;
@@ -56,6 +59,18 @@ class BookingAttemptService
         $moduleId = trim((string) ($body['moduleId'] ?? ''));
         $templateId = trim((string) ($body['patient_form_template_id'] ?? ''));
         $hasReturnPolicy = array_key_exists('return_policy_id', $body);
+        $caseAttachmentsContextId = trim((string) ($body['guest_case_attachments_id'] ?? ''));
+        $guestCaseSettings = null;
+        if ($caseAttachmentsContextId !== '') {
+            $guestCaseSettings = GuestBookingCaseSettingsRegistry::findForBooking(
+                $caseAttachmentsContextId,
+                $moduleId,
+                $templateId
+            );
+            if ($guestCaseSettings === null) {
+                return $this->errorResponse(409, 'This booking form has changed. Refresh the page and try again.');
+            }
+        }
         if (ReturnPolicySettingsRegistry::reservesType($moduleId)) {
             return $this->errorResponse(403, 'This appointment type requires a return policy booking.');
         }
@@ -85,7 +100,11 @@ class BookingAttemptService
             'content' => $content,
         ];
 
-        $errors = AppointmentRequestValidator::validate($validationPayload, false);
+        $errors = AppointmentRequestValidator::validate(
+            $validationPayload,
+            false,
+            $authenticatedPatientData !== null
+        );
         $errors = array_merge($errors, PatientFormValidator::validateContentSections($content));
         $errors = array_merge(
             $errors,
@@ -274,6 +293,11 @@ class BookingAttemptService
             'progress' => ['code' => 'preflighted', 'message' => 'Form validated with Cliniko.'],
             'module_id' => $moduleId,
             'patient_form_template_id' => $templateId,
+            'guest_case_attachments' => $guestCaseSettings ? [
+                'enabled' => true,
+                'max_files' => (int) ($guestCaseSettings['max_files'] ?? 5),
+                'max_file_size_mb' => (int) ($guestCaseSettings['max_file_size_mb'] ?? 10),
+            ] : ['enabled' => false],
             'appointment_label' => (string) $apptType->getName(),
             'gateway' => $gatewayForAttempt,
             'amount' => $amount,
@@ -479,6 +503,13 @@ class BookingAttemptService
             return $this->errorResponse(403, 'This booking form is no longer valid. Please reload the page.');
         }
 
+        return $this->preflightWithAuthenticatedPatient($body);
+    }
+
+    /** API authentication is enforced by AccessPolicy; identity still comes from Auth. */
+    public function preflightApiPatient(array $body): array
+    {
+        if (!function_exists('is_user_logged_in') || !is_user_logged_in()) return $this->errorResponse(403, 'You must be logged in.');
         return $this->preflightWithAuthenticatedPatient($body);
     }
 
@@ -772,7 +803,7 @@ class BookingAttemptService
     /**
      * @return array<string,mixed>
      */
-    public function finalize(string $attemptId): array
+    public function finalize(string $attemptId, array $uploadedFiles = []): array
     {
         $attempt = $this->store->get($attemptId);
         if (!$attempt) {
@@ -815,9 +846,8 @@ class BookingAttemptService
                 throw new \RuntimeException('Booking attempt is incomplete.');
             }
 
-            if (empty($attempt['preserve_patient_profile'])) {
-                Patient::update($patientId, $patient, $client);
-            }
+            // Booking is not authority to overwrite an existing patient profile.
+            // New patients were populated at creation; account edits use PatientService.
 
             $apptType = AppointmentType::find($moduleId, $client);
             if (!$apptType) {
@@ -832,24 +862,61 @@ class BookingAttemptService
             $start = new DateTimeImmutable((string) ($patient['appointment_start'] ?? ''));
             $end = $start->add(new DateInterval('PT' . $apptType->getDurationInMinutes() . 'M'));
 
-            $appointment = IndividualAppointment::create([
+            $patientCaseId = '';
+            if (!empty($attempt['guest_case_attachments']['enabled'])) {
+                $storedAttachments = $this->uploadGuestBookingAttachments($attemptId, $attempt, $uploadedFiles, $patientId, $client);
+                $attachmentIds = array_values(array_filter(array_map(
+                    static fn(array $attachment): string => trim((string) ($attachment['id'] ?? '')),
+                    $storedAttachments
+                )));
+                $patientCaseId = trim((string) ($attempt['booking']['patient_case_id'] ?? ''));
+
+                if ($patientCaseId === '') {
+                    $caseData = new \App\DTO\CreatePatientCaseDTO();
+                    $caseData->issueDate = function_exists('current_time') ? current_time('Y-m-d') : gmdate('Y-m-d');
+                    $caseData->name = 'Initial appointment case';
+                    $caseData->patientId = $patientId;
+                    $caseData->patientAttachmentIds = $attachmentIds;
+                    $patientCase = PatientCase::create($caseData, $client);
+                    if (!$patientCase || !$patientCase->getId()) {
+                        throw new \RuntimeException('Failed to create the initial patient case.');
+                    }
+                    $patientCaseId = (string) $patientCase->getId();
+                    $attempt = $this->store->update($attemptId, [
+                        'booking' => ['patient_case_id' => $patientCaseId],
+                        'progress' => ['code' => 'linking_case', 'message' => 'Linking your appointment and files.'],
+                    ]) ?: $attempt;
+                } elseif ($attachmentIds !== []) {
+                    PatientCase::patch($patientCaseId, ['patient_attachment_ids' => $attachmentIds], $client);
+                }
+            } elseif ($this->normalizeGuestAttachmentUploads($uploadedFiles) !== []) {
+                throw new \RuntimeException('File uploads are not enabled for this booking form.');
+            }
+
+            $appointmentData = [
                 'appointment_type_id' => $apptType->getId(),
                 'business_id' => $businessId,
                 'starts_at' => $start->format(DATE_ATOM),
                 'ends_at' => $end->format(DATE_ATOM),
                 'patient_id' => $patientId,
                 'practitioner_id' => (string) ($patient['practitioner_id'] ?? ''),
-            ], $client);
-
-            if (!$appointment) {
-                throw new \RuntimeException('Failed to create appointment.');
+            ];
+            if ($patientCaseId !== '') {
+                $appointmentData['patient_case_id'] = $patientCaseId;
             }
+            $appointmentId = trim((string) ($attempt['booking']['appointment_id'] ?? ''));
+            if ($appointmentId === '') {
+                $appointment = IndividualAppointment::create($appointmentData, $client);
+                if (!$appointment || !$appointment->getId()) {
+                    throw new \RuntimeException('Failed to create appointment.');
+                }
 
-            $appointmentId = (string) $appointment->getId();
-            $this->store->update($attemptId, [
-                'booking' => ['appointment_id' => $appointmentId],
-                'progress' => ['code' => 'linking_form', 'message' => 'Sending your form to the doctor.'],
-            ]);
+                $appointmentId = (string) $appointment->getId();
+                $attempt = $this->store->update($attemptId, [
+                    'booking' => ['appointment_id' => $appointmentId],
+                    'progress' => ['code' => 'linking_form', 'message' => 'Sending your form to the doctor.'],
+                ]) ?: $attempt;
+            }
 
             $attendeeId = $this->resolveAttendeeIdWithRetry($appointmentId, $client);
             if ($attendeeId === null) {
@@ -875,6 +942,7 @@ class BookingAttemptService
                 'progress' => ['code' => 'completed', 'message' => 'Appointment confirmed.'],
                 'booking' => [
                     'appointment_id' => $appointmentId,
+                    'patient_case_id' => $patientCaseId !== '' ? $patientCaseId : null,
                     'attendee_id' => $attendeeId,
                     'starts_at' => $start->format(DATE_ATOM),
                     'ends_at' => $end->format(DATE_ATOM),
@@ -925,6 +993,162 @@ class BookingAttemptService
 
         $this->syncReturnPolicyHistory($attemptId);
         return $result;
+    }
+
+    /**
+     * Upload validated guest files to Cliniko and persist each attachment ID on the booking attempt.
+     *
+     * @param array<string,mixed> $attempt
+     * @param array<string,mixed> $uploadedFiles PHP upload parameter structure
+     * @return list<array{id:string,upload_key:string,filename:string}>
+     */
+    private function uploadGuestBookingAttachments(
+        string $attemptId,
+        array $attempt,
+        array $uploadedFiles,
+        string $patientId,
+        ApiClientInterface $client
+    ): array {
+        $config = is_array($attempt['guest_case_attachments'] ?? null) ? $attempt['guest_case_attachments'] : [];
+        $uploads = $this->normalizeGuestAttachmentUploads($uploadedFiles);
+        if (empty($config['enabled'])) {
+            if ($uploads !== []) {
+                throw new \RuntimeException('File uploads are not enabled for this booking form.');
+            }
+            return [];
+        }
+
+        $existing = is_array($attempt['booking_attachments'] ?? null) ? array_values($attempt['booking_attachments']) : [];
+        $maxFiles = max(1, min(10, (int) ($config['max_files'] ?? 5)));
+        $maxBytes = max(1, min(25, (int) ($config['max_file_size_mb'] ?? 10))) * 1024 * 1024;
+        $maxTotalBytes = 50 * 1024 * 1024;
+        $totalBytes = array_sum(array_map(
+            static fn(array $attachment): int => max(0, (int) ($attachment['size'] ?? 0)),
+            array_filter($existing, 'is_array')
+        ));
+        $validated = [];
+        $knownKeys = [];
+        foreach ($existing as $attachment) {
+            if (is_array($attachment) && !empty($attachment['upload_key'])) {
+                $knownKeys[(string) $attachment['upload_key']] = true;
+            }
+        }
+
+        foreach ($uploads as $index => $upload) {
+            if ((int) ($upload['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+                throw new \RuntimeException('One of the selected files could not be received.');
+            }
+            $path = (string) ($upload['tmp_name'] ?? '');
+            if ($path === '' || !is_uploaded_file($path) || !is_file($path)) {
+                throw new \RuntimeException('One of the selected files is invalid.');
+            }
+
+            $size = (int) filesize($path);
+            if ($size < 1 || $size > $maxBytes) {
+                throw new \RuntimeException('A selected file is empty or exceeds the size limit.');
+            }
+            $filename = sanitize_file_name((string) ($upload['name'] ?? ''));
+            $extension = strtolower((string) pathinfo($filename, PATHINFO_EXTENSION));
+            $mime = $this->uploadedFileMimeType($path);
+            if (!$this->isAllowedGuestAttachment($extension, $mime)) {
+                throw new \RuntimeException('Use a PDF, image, Word document, or plain text file.');
+            }
+            if ($filename === '' || $extension === '') {
+                throw new \RuntimeException('A selected file must have a valid filename and extension.');
+            }
+
+            $contentHash = hash_file('sha256', $path);
+            $uploadKey = hash('sha256', implode('|', [$index, $filename, $size, (string) $contentHash]));
+            if (!isset($knownKeys[$uploadKey])) {
+                $validated[] = ['path' => $path, 'filename' => $filename, 'upload_key' => $uploadKey];
+                $knownKeys[$uploadKey] = true;
+                $totalBytes += $size;
+            }
+        }
+
+        if (count($existing) + count($validated) > $maxFiles || $totalBytes > $maxTotalBytes) {
+            throw new \RuntimeException('The selected files exceed the upload limits for this booking.');
+        }
+
+        $attachmentService = new ClinikoAttachmentService($client);
+        foreach ($validated as $upload) {
+            $record = $attachmentService->uploadPatientAttachment(
+                $patientId,
+                $upload['path'],
+                $upload['filename'],
+                'Online appointment attachment: ' . $upload['filename']
+            );
+            $attachmentId = trim((string) ($record['id'] ?? ($record['patient_attachment']['id'] ?? '')));
+            if ($attachmentId === '') {
+                throw new \RuntimeException('Cliniko did not return the uploaded attachment ID.');
+            }
+            $existing[] = [
+                'id' => $attachmentId,
+                'upload_key' => $upload['upload_key'],
+                'filename' => $upload['filename'],
+                'size' => (int) filesize($upload['path']),
+            ];
+            $this->store->update($attemptId, ['booking_attachments' => $existing]);
+        }
+
+        return array_values(array_filter($existing, 'is_array'));
+    }
+
+    /** @param array<string,mixed> $files @return list<array<string,mixed>> */
+    private function normalizeGuestAttachmentUploads(array $files): array
+    {
+        $field = $files['attachments'] ?? null;
+        if (!is_array($field) || !array_key_exists('name', $field)) {
+            return [];
+        }
+
+        $uploads = [];
+        if (is_array($field['name'])) {
+            foreach (array_keys($field['name']) as $index) {
+                $error = (int) ($field['error'][$index] ?? UPLOAD_ERR_NO_FILE);
+                if ($error === UPLOAD_ERR_NO_FILE) {
+                    continue;
+                }
+                $uploads[] = [
+                    'name' => $field['name'][$index] ?? '',
+                    'tmp_name' => $field['tmp_name'][$index] ?? '',
+                    'error' => $error,
+                    'size' => $field['size'][$index] ?? 0,
+                ];
+            }
+            return $uploads;
+        }
+
+        if ((int) ($field['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+            $uploads[] = $field;
+        }
+        return $uploads;
+    }
+
+    private function uploadedFileMimeType(string $path): string
+    {
+        if (class_exists('finfo')) {
+            $fileInfo = new \finfo(FILEINFO_MIME_TYPE);
+            $mime = $fileInfo->file($path);
+            return is_string($mime) ? strtolower($mime) : '';
+        }
+        $mime = function_exists('mime_content_type') ? mime_content_type($path) : false;
+        return is_string($mime) ? strtolower($mime) : '';
+    }
+
+    private function isAllowedGuestAttachment(string $extension, string $mime): bool
+    {
+        $allowed = [
+            'pdf' => ['application/pdf'],
+            'jpg' => ['image/jpeg'],
+            'jpeg' => ['image/jpeg'],
+            'png' => ['image/png'],
+            'heic' => ['image/heic', 'image/heif'],
+            'doc' => ['application/msword', 'application/x-ole-storage'],
+            'docx' => ['application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/zip'],
+            'txt' => ['text/plain'],
+        ];
+        return isset($allowed[$extension]) && in_array($mime, $allowed[$extension], true);
     }
 
     public function syncReturnPolicyHistory(string $attemptId): void

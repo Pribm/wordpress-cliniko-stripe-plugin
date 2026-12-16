@@ -17,6 +17,7 @@ use App\Support\UltimateMemberDependency;
 if (!defined('ABSPATH')) exit;
 
 use App\Routes\ApiRoutes;
+use App\Routes\ManagedApiRoutes;
 
 class Bootstrap {
     public static function init() {
@@ -36,6 +37,7 @@ class Bootstrap {
         add_action('delete_option_wp_cliniko_api_key', [BookingFormTemplateCache::class, 'invalidate'], 10, 0);
 
         new ApiRoutes();
+        new ManagedApiRoutes();
         PluginFacade::init();
     }
 }
