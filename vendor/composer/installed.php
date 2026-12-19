@@ -3,7 +3,7 @@
         'name' => 'monte/wp-easyscripts-payment-api',
         'pretty_version' => 'dev-main',
         'version' => 'dev-main',
-        'reference' => '3c65a3fbe3ad30948f517df829f3a542912be84f',
+        'reference' => '878624b4628a0b5da88b3c0096110f3776283382',
         'type' => 'library',
         'install_path' => __DIR__ . '/../../',
         'aliases' => array(),
@@ -49,7 +49,7 @@
         'monte/wp-easyscripts-payment-api' => array(
             'pretty_version' => 'dev-main',
             'version' => 'dev-main',
-            'reference' => '3c65a3fbe3ad30948f517df829f3a542912be84f',
+            'reference' => '878624b4628a0b5da88b3c0096110f3776283382',
             'type' => 'library',
             'install_path' => __DIR__ . '/../../',
             'aliases' => array(),
