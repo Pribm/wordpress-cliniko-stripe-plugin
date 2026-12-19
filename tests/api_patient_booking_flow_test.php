@@ -16,7 +16,6 @@ namespace {
     function get_current_user_id(): int { return $GLOBALS['api_booking_user'] ?? 0; }
     function wp_set_current_user(int $id): void { $GLOBALS['api_booking_user'] = $id; }
     function is_user_logged_in(): bool { return get_current_user_id() > 0; }
-    function sanitize_key(string $value): string { return preg_replace('/[^a-z0-9_-]/', '', strtolower($value)); }
     function sanitize_text_field(string $value): string { return trim(strip_tags($value)); }
     function wp_json_encode($value, int $flags = 0): string { return json_encode($value, $flags); }
 
