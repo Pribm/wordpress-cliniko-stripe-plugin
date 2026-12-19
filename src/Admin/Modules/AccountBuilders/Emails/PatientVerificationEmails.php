@@ -7,6 +7,7 @@ use App\Admin\Modules\AccountBuilders\AccountBuilders;
 use App\Service\PatientLinkService;
 use App\Service\PatientAccountClosureEmailTemplate;
 use App\Service\PatientVerificationEmailTemplate;
+use App\Service\ReturningPatientEmailTemplate;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -30,6 +31,10 @@ final class PatientVerificationEmails
         }
 
         $templateType = self::templateType((string) ($_GET['email_template'] ?? 'verification'));
+        if (ReturningPatientEmails::isType($templateType)) {
+            ReturningPatientEmails::renderPage($templateType);
+            return;
+        }
         $isVerification = $templateType === 'verification';
         $isReceipt = $templateType === PatientAccountClosureEmailTemplate::RECEIPT;
         $template = $isVerification
@@ -314,13 +319,13 @@ final class PatientVerificationEmails
     }
 
     /** @return array<string,string> */
-    private static function templateTabs(): array
+    public static function templateTabs(): array
     {
         return [
             'verification' => 'Patient verification',
             PatientAccountClosureEmailTemplate::REQUEST => 'Closure confirmation',
             PatientAccountClosureEmailTemplate::RECEIPT => 'Closure receipt',
-        ];
+        ] + ReturningPatientEmailTemplate::types();
     }
 
     private static function templateType(string $type): string

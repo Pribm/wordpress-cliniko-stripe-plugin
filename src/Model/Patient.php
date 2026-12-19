@@ -9,6 +9,7 @@ use App\DTO\PatientDTO;
 use App\Exception\ApiException;
 use App\Service\PatientCustomFieldService;
 use App\Widgets\ClinikoForm\ReturnPolicySettingsRegistry;
+use App\Service\PatientSubmissionSanitizer;
 
 if (!defined('ABSPATH')) exit;
 
@@ -165,6 +166,36 @@ class Patient extends AbstractModel
 
         $dtoClass = $instance->getDtoClass();
         return new static($dtoClass::fromArray($patients[0]), $client);
+    }
+
+    /**
+     * Choose between records that already share an email and full name.
+     *
+     * When the recorded dates of birth show that none of them is this person,
+     * for example a child booking under a parent's email and name, returns null
+     * so a new record is created instead of booking under someone else's.
+     *
+     * @param array<int,self> $patients
+     */
+    public static function selectByDateOfBirth(array $patients, mixed $dateOfBirth): ?self
+    {
+        $birthDate = PatientSubmissionSanitizer::normalizeDateYmd($dateOfBirth);
+        if ($birthDate === '') {
+            return $patients[0] ?? null;
+        }
+
+        $withoutBirthDate = null;
+        foreach ($patients as $patient) {
+            $recorded = PatientSubmissionSanitizer::normalizeDateYmd($patient->getDateOfBirth());
+            if ($recorded === $birthDate) {
+                return $patient;
+            }
+            if ($recorded === '') {
+                $withoutBirthDate ??= $patient;
+            }
+        }
+
+        return $withoutBirthDate;
     }
 
     // Getters

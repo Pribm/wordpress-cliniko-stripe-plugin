@@ -3,6 +3,7 @@
 namespace App\Service;
 
 use App\Admin\Modules\Settings\Credentials;
+use App\Client\Cliniko\Client;
 use App\Contracts\ApiClientInterface;
 use App\Debug\Runtime;
 use App\DTO\CreatePatientDTO;
@@ -55,6 +56,7 @@ class BookingAttemptService
      */
     public function preflight(array $body, ?array $authenticatedPatientData = null, int $authenticatedUserId = 0): array
     {
+        Client::allowBookingRateLimitWait();
         $gateway = strtolower(trim((string) ($body['gateway'] ?? ($body['payment']['gateway'] ?? ''))));
         $moduleId = trim((string) ($body['moduleId'] ?? ''));
         $templateId = trim((string) ($body['patient_form_template_id'] ?? ''));
@@ -631,7 +633,7 @@ class BookingAttemptService
             return ['ok' => false, 'status' => 404, 'message' => 'Booking attempt not found.'];
         }
 
-        if (($attempt['payment']['status'] ?? '') === 'verified') {
+        if (in_array((string) ($attempt['payment']['status'] ?? ''), ['verified', 'authorized'], true)) {
             return ['ok' => true, 'status' => 200, 'payment' => $attempt['payment']];
         }
 
@@ -648,6 +650,23 @@ class BookingAttemptService
         try {
             $stripe = new StripeService();
             $intent = $stripe->retrievePaymentIntent($paymentIntentId);
+            if ((string) ($intent->status ?? '') === 'requires_capture') {
+                if (!$this->stripeIntentMatchesAttempt($attempt, $intent)
+                    || (int) ($intent->amount_capturable ?? 0) !== (int) ($attempt['amount'] ?? 0)
+                ) {
+                    return ['ok' => false, 'status' => 402, 'message' => 'Payment authorization could not be verified. Please try again.'];
+                }
+
+                $payment = $this->stripeAuthorizationRecord($attempt, $paymentIntentId, $intent, $stripe);
+                $updatedAttempt = $this->store->update($attemptId, [
+                    'status' => 'payment_authorized',
+                    'progress' => ['code' => 'payment_authorized', 'message' => 'Card authorized. Confirming your appointment.'],
+                    'payment' => $payment,
+                ]);
+
+                return ['ok' => true, 'status' => 200, 'payment' => $payment, 'attempt' => $updatedAttempt];
+            }
+
             $charge = $this->stripeChargeForAttempt($attempt, $stripe, $intent);
         } catch (\Throwable $e) {
             Runtime::logException('booking_stripe_payment_failed', $e, [
@@ -684,6 +703,24 @@ class BookingAttemptService
     /** @return object|null The Charge only when its PaymentIntent matches this attempt. */
     private function stripeChargeForAttempt(array $attempt, StripeService $stripe, object $intent): ?object
     {
+        if (
+            !$this->stripeIntentMatchesAttempt($attempt, $intent)
+            || (string) ($intent->status ?? '') !== 'succeeded'
+            || (int) ($intent->amount_received ?? 0) !== (int) ($attempt['amount'] ?? 0)
+        ) {
+            return null;
+        }
+
+        $charge = $intent->latest_charge ?? null;
+        if (is_string($charge) && $charge !== '') {
+            $charge = $stripe->retrieveCharge($charge);
+        }
+
+        return is_object($charge) && !empty($charge->id) ? $charge : null;
+    }
+
+    private function stripeIntentMatchesAttempt(array $attempt, object $intent): bool
+    {
         $attemptId = (string) ($attempt['attempt_id'] ?? '');
         $paymentIntentId = (string) ($attempt['stripe_payment_intent_id'] ?? '');
         $customerId = (string) ($attempt['stripe_customer_id'] ?? '');
@@ -697,27 +734,35 @@ class BookingAttemptService
             ? (string) ($intentMetadata->booking_attempt_id ?? '')
             : (string) (is_array($intentMetadata) ? ($intentMetadata['booking_attempt_id'] ?? '') : '');
 
-        if (
-            $attemptId === ''
-            || $paymentIntentId === ''
-            || $customerId === ''
-            || (string) ($intent->id ?? '') !== $paymentIntentId
-            || (string) ($intent->status ?? '') !== 'succeeded'
-            || (int) ($intent->amount ?? 0) !== (int) ($attempt['amount'] ?? 0)
-            || (int) ($intent->amount_received ?? 0) !== (int) ($attempt['amount'] ?? 0)
-            || strtolower((string) ($intent->currency ?? '')) !== strtolower((string) ($attempt['currency'] ?? 'aud'))
-            || !hash_equals($customerId, (string) $intentCustomer)
-            || !hash_equals($attemptId, $metadataAttemptId)
-        ) {
-            return null;
-        }
+        return $attemptId !== ''
+            && $paymentIntentId !== ''
+            && $customerId !== ''
+            && (string) ($intent->id ?? '') === $paymentIntentId
+            && (int) ($intent->amount ?? 0) === (int) ($attempt['amount'] ?? 0)
+            && strtolower((string) ($intent->currency ?? '')) === strtolower((string) ($attempt['currency'] ?? 'aud'))
+            && hash_equals($customerId, (string) $intentCustomer)
+            && hash_equals($attemptId, $metadataAttemptId);
+    }
 
+    /** @return array<string,mixed> */
+    private function stripeAuthorizationRecord(array $attempt, string $paymentIntentId, object $intent, StripeService $stripe): array
+    {
         $charge = $intent->latest_charge ?? null;
         if (is_string($charge) && $charge !== '') {
             $charge = $stripe->retrieveCharge($charge);
         }
 
-        return is_object($charge) && !empty($charge->id) ? $charge : null;
+        return [
+            'status' => 'authorized',
+            'gateway' => 'stripe',
+            'reference' => is_object($charge) ? (string) ($charge->id ?? '') : '',
+            'payment_intent_id' => $paymentIntentId,
+            'receipt_url' => null,
+            'amount' => (int) ($attempt['amount'] ?? 0),
+            'currency' => (string) ($attempt['currency'] ?? 'aud'),
+            'card_last4' => is_object($charge) ? ($charge->payment_method_details->card->last4 ?? null) : null,
+            'brand' => is_object($charge) ? ($charge->payment_method_details->card->brand ?? null) : null,
+        ];
     }
 
     /** @return array<string,mixed> */
@@ -811,35 +856,59 @@ class BookingAttemptService
         }
 
         if (($attempt['status'] ?? '') === 'completed') {
-            $this->syncReturnPolicyHistory($attemptId);
-            return [
-                'ok' => true,
-                'status' => 200,
-                'result' => [
-                    'booking' => $attempt['booking'] ?? [],
-                    'payment' => $attempt['payment'] ?? [],
-                    'patient_form_id' => $attempt['patient_form_id'] ?? null,
-                    'confirmation' => $this->buildConfirmationData($attempt),
-                ],
-            ];
+            return $this->completedBookingAttemptResponse($attemptId, $attempt);
         }
 
-        $paymentStatus = (string) (($attempt['payment']['status'] ?? 'pending'));
-        if (!in_array($paymentStatus, ['verified', 'skipped'], true)) {
-            return ['ok' => false, 'status' => 422, 'message' => 'Payment has not been verified for this attempt.'];
-        }
-
+        Client::allowBookingRateLimitWait();
         $client = cliniko_client(false);
+        // Duration and template name do not need a live read for every booking.
+        $referenceClient = cliniko_client(true);
+
+        try {
+            $finalizeLock = $this->acquireBookingAttemptFinalizeLock($attemptId);
+        } catch (\Throwable $e) {
+            return $this->errorResponse(503, 'This booking is being confirmed. Please wait a moment and try again.', [
+                'code' => 'booking_finalize_lock_unavailable',
+            ]);
+        }
+
+        try {
+            $attempt = $this->store->get($attemptId);
+            if (!$attempt) {
+                return ['ok' => false, 'status' => 404, 'message' => 'Booking attempt not found.'];
+            }
+            if (($attempt['status'] ?? '') === 'completed') {
+                return $this->completedBookingAttemptResponse($attemptId, $attempt);
+            }
+
+            $paymentStatus = (string) ($attempt['payment']['status'] ?? 'pending');
+            if (!in_array($paymentStatus, ['authorized', 'verified', 'skipped'], true)) {
+                return ['ok' => false, 'status' => 422, 'message' => 'Payment has not been verified for this attempt.'];
+            }
+
+            $attemptStatus = (string) ($attempt['status'] ?? '');
+            $updatedAt = strtotime((string) ($attempt['updated_at'] ?? ''));
+            if ($attemptStatus === 'finalizing' && $updatedAt !== false && $updatedAt > time() - 600) {
+                return $this->errorResponse(409, 'This booking is already being confirmed. Please wait a moment and check again.', [
+                    'code' => 'booking_finalize_in_progress',
+                ]);
+            }
+
+            $attempt = $this->store->update($attemptId, [
+                'status' => 'finalizing',
+                'progress' => ['code' => 'making_appointment', 'message' => 'Making appointment.'],
+            ]) ?: $attempt;
+        } finally {
+            $this->releaseDatabaseAdvisoryLock($finalizeLock);
+        }
+
+        $paymentStatus = (string) ($attempt['payment']['status'] ?? 'pending');
+        $paymentGateway = strtolower((string) ($attempt['payment']['gateway'] ?? ''));
         $patient = is_array($attempt['patient'] ?? null) ? $attempt['patient'] : [];
         $patientId = trim((string) ($attempt['patient_id'] ?? ''));
         $patientFormId = trim((string) ($attempt['patient_form_id'] ?? ''));
         $moduleId = trim((string) ($attempt['module_id'] ?? ''));
         $templateId = trim((string) ($attempt['patient_form_template_id'] ?? ''));
-
-        $this->store->update($attemptId, [
-            'status' => 'finalizing',
-            'progress' => ['code' => 'making_appointment', 'message' => 'Making appointment.'],
-        ]);
 
         try {
             if ($patientId === '' || $patientFormId === '' || $moduleId === '' || $templateId === '') {
@@ -849,7 +918,7 @@ class BookingAttemptService
             // Booking is not authority to overwrite an existing patient profile.
             // New patients were populated at creation; account edits use PatientService.
 
-            $apptType = AppointmentType::find($moduleId, $client);
+            $apptType = AppointmentType::find($moduleId, $referenceClient);
             if (!$apptType) {
                 throw new \RuntimeException('Appointment type not found.');
             }
@@ -906,16 +975,61 @@ class BookingAttemptService
             }
             $appointmentId = trim((string) ($attempt['booking']['appointment_id'] ?? ''));
             if ($appointmentId === '') {
-                $appointment = IndividualAppointment::create($appointmentData, $client);
-                if (!$appointment || !$appointment->getId()) {
-                    throw new \RuntimeException('Failed to create appointment.');
+                $slotLock = $this->acquireAppointmentSlotLock(
+                    $businessId,
+                    (string) ($patient['practitioner_id'] ?? ''),
+                    (string) ($patient['appointment_start'] ?? '')
+                );
+
+                try {
+                    // Another request for this attempt may have completed the
+                    // create step while this request waited for the practitioner/day lock.
+                    $latestAttempt = $this->store->get($attemptId) ?: $attempt;
+                    $appointmentId = trim((string) ($latestAttempt['booking']['appointment_id'] ?? ''));
+                    $attempt = $latestAttempt;
+                    $slotValidation = null;
+
+                    if ($appointmentId === '') {
+                        // Stripe is authorized but not captured at this point.
+                        // Recheck live availability while holding the per-day
+                        // lock, then create the Cliniko appointment. This skips
+                        // the five-minute display cache. Tyro is excluded because
+                        // its current flow has already captured payment and this
+                        // integration has no automatic void/refund operation.
+                        if ($paymentGateway !== 'tyrohealth') {
+                            $slotValidation = $this->validateSelectedAppointmentTime(
+                                (string) ($patient['practitioner_id'] ?? ''),
+                                (string) ($patient['appointment_start'] ?? ''),
+                                $moduleId,
+                                $client
+                            );
+                        }
+
+                        if ($slotValidation === null) {
+                            $appointment = IndividualAppointment::create($appointmentData, $client);
+                            if (!$appointment || !$appointment->getId()) {
+                                throw new \RuntimeException('Failed to create appointment.');
+                            }
+
+                            $appointmentId = (string) $appointment->getId();
+                            $attempt = $this->store->update($attemptId, [
+                                'booking' => ['appointment_id' => $appointmentId],
+                                'progress' => ['code' => 'linking_form', 'message' => 'Sending your form to the doctor.'],
+                            ]) ?: $attempt;
+                        }
+                    }
+                } finally {
+                    $this->releaseDatabaseAdvisoryLock($slotLock);
                 }
 
-                $appointmentId = (string) $appointment->getId();
-                $attempt = $this->store->update($attemptId, [
-                    'booking' => ['appointment_id' => $appointmentId],
-                    'progress' => ['code' => 'linking_form', 'message' => 'Sending your form to the doctor.'],
-                ]) ?: $attempt;
+                if ($slotValidation !== null) {
+                    return $this->failFinalizationForUnavailableSlot(
+                        $attemptId,
+                        $attempt,
+                        $client,
+                        $slotValidation
+                    );
+                }
             }
 
             $attendeeId = $this->resolveAttendeeIdWithRetry($appointmentId, $client);
@@ -923,7 +1037,7 @@ class BookingAttemptService
                 throw new \RuntimeException('Unable to resolve appointment attendee.');
             }
 
-            $template = PatientFormTemplate::find($templateId, $client);
+            $template = PatientFormTemplate::find($templateId, $referenceClient);
             $appointmentLabel = $start
                 ->setTimezone(function_exists('wp_timezone') ? wp_timezone() : new DateTimeZone('UTC'))
                 ->format('F j, Y \a\t g:i A (T)');
@@ -935,6 +1049,58 @@ class BookingAttemptService
 
             if (!$this->verifyPatientFormAttachment($patientFormId, $attendeeId, $client)) {
                 throw new \RuntimeException('Patient form attachment could not be verified.');
+            }
+
+            if ($paymentStatus === 'authorized' && $paymentGateway === 'stripe') {
+                $conflictValidation = $this->validateCreatedAppointmentConflicts($appointmentId, $client);
+                if ($conflictValidation !== null) {
+                    if (!$this->cancelAppointmentSafely(
+                        $appointmentId,
+                        $client,
+                        'Booking could not be completed because the appointment time conflicted.'
+                    )) {
+                        throw new \RuntimeException('The appointment conflict could not be cleared before payment capture.');
+                    }
+                    if ($patientFormId !== '') {
+                        $this->archivePatientFormSafely($patientFormId, $client);
+                    }
+
+                    AppointmentAvailabilityCache::invalidateForBooking(
+                        $businessId,
+                        $moduleId,
+                        (string) ($patient['practitioner_id'] ?? '')
+                    );
+
+                    return $this->failFinalizationForUnavailableSlot(
+                        $attemptId,
+                        $attempt,
+                        $client,
+                        $conflictValidation
+                    );
+                }
+
+                $paymentIntentId = trim((string) ($attempt['stripe_payment_intent_id'] ?? ''));
+                if ($paymentIntentId === '') {
+                    throw new \RuntimeException('Stripe authorization is missing from this booking attempt.');
+                }
+
+                $stripe = new StripeService();
+                $capturedIntent = $stripe->capturePaymentIntent(
+                    $paymentIntentId,
+                    'cliniko-booking-capture-' . $attemptId
+                );
+                $capturedCharge = $this->stripeChargeForAttempt($attempt, $stripe, $capturedIntent);
+                if (!$capturedCharge) {
+                    throw new \RuntimeException('Stripe capture could not be verified after appointment creation.');
+                }
+
+                $capturedPayment = $this->stripePaymentRecord($attempt, $paymentIntentId, $capturedCharge);
+                $attempt = $this->store->update($attemptId, [
+                    'status' => 'finalizing',
+                    'progress' => ['code' => 'payment_verified', 'message' => 'Payment captured.'],
+                    'payment' => $capturedPayment,
+                ]) ?: $attempt;
+                $this->webhooks()->queue('payment.verified', $attempt);
             }
 
             $finalAttempt = $this->store->update($attemptId, [
@@ -950,6 +1116,11 @@ class BookingAttemptService
             ]);
 
             if ($finalAttempt) {
+                AppointmentAvailabilityCache::invalidateForBooking(
+                    $businessId,
+                    $moduleId,
+                    (string) ($patient['practitioner_id'] ?? '')
+                );
                 $this->webhooks()->queue('booking.completed', $finalAttempt);
                 if (($finalAttempt['patient_mode'] ?? $attempt['patient_mode'] ?? '') === 'account'
                     && function_exists('cliniko_dashboard_cache_invalidate')
@@ -980,14 +1151,40 @@ class BookingAttemptService
             ]);
 
             $this->refundAndCleanupFailedAttempt($failedAttempt ?: $attempt, $client);
+            $failedAppointmentId = trim((string) ($failedAttempt['booking']['appointment_id'] ?? $attempt['booking']['appointment_id'] ?? ''));
+            if ($failedAppointmentId !== '') {
+                if ($this->cancelAppointmentSafely($failedAppointmentId, $client)) {
+                    AppointmentAvailabilityCache::invalidateForBooking(
+                        isset($businessId) ? (string) $businessId : (string) get_option('wp_cliniko_business_id'),
+                        (string) ($failedAttempt['module_id'] ?? $attempt['module_id'] ?? ''),
+                        (string) ($failedAttempt['patient']['practitioner_id'] ?? $attempt['patient']['practitioner_id'] ?? '')
+                    );
+                }
+            }
             if ($failedAttempt) {
                 $this->webhooks()->queue('booking.failed', $failedAttempt);
             }
 
+            $latestAttempt = $this->store->get($attemptId) ?: ($failedAttempt ?: $attempt);
+            $paymentStatus = (string) ($latestAttempt['payment']['status'] ?? '');
+            $slotBusy = $e->getMessage() === 'This appointment time is being booked. Please try again in a moment.';
+            $failureMessage = 'We could not complete your booking. Please try again.';
+
+            if ($paymentStatus === 'authorization_released') {
+                $failureMessage = $slotBusy
+                    ? 'Another patient is confirming this time. Your card was not charged; your bank may briefly show a pending authorization that will be released. Please choose another time.'
+                    : 'Your card was not charged; your bank may briefly show a pending authorization that will be released. Please try again.';
+            } elseif ($paymentStatus === 'authorization_release_failed' || $paymentStatus === 'refund_failed') {
+                $failureMessage = 'We could not automatically release the payment. Please contact the clinic before trying again.';
+            } elseif ($paymentStatus === 'refunded') {
+                $failureMessage = 'Your booking could not be completed. A refund has been initiated for your payment.';
+            }
+
             return [
                 'ok' => false,
-                'status' => 500,
-                'message' => 'We could not complete your booking.',
+                'status' => $slotBusy ? 409 : 500,
+                'message' => $failureMessage,
+                'code' => $slotBusy ? 'appointment_slot_busy' : 'booking_finalize_failed',
             ];
         }
 
@@ -1309,6 +1506,9 @@ class BookingAttemptService
                     return;
                 } elseif (in_array($intentStatus, ['requires_payment_method', 'requires_confirmation', 'requires_action', 'requires_capture'], true)) {
                     $stripe->cancelPaymentIntent((string) $intent->id);
+                    $refundStatus = 'authorization_released';
+                } elseif ($intentStatus === 'canceled') {
+                    $refundStatus = 'authorization_released';
                 } elseif ($intentStatus !== 'canceled') {
                     $this->retryStripeCleanup($attemptId, $attempt);
                     return;
@@ -1334,6 +1534,25 @@ class BookingAttemptService
                 $refundStatus = 'refunded';
             } catch (\Throwable $e) {
                 $refundStatus = 'refund_failed';
+            }
+        }
+
+        $appointmentId = trim((string) ($attempt['booking']['appointment_id'] ?? ''));
+        if (
+            $appointmentId !== ''
+            && $paymentGateway === 'stripe'
+            && in_array($refundStatus, ['authorization_released', 'refunded'], true)
+        ) {
+            if ($this->cancelAppointmentSafely(
+                $appointmentId,
+                $client,
+                'Booking was not completed before the payment authorization expired.'
+            )) {
+                AppointmentAvailabilityCache::invalidateForBooking(
+                    (string) get_option('wp_cliniko_business_id'),
+                    (string) ($attempt['module_id'] ?? ''),
+                    (string) ($attempt['patient']['practitioner_id'] ?? '')
+                );
             }
         }
 
@@ -1401,7 +1620,10 @@ class BookingAttemptService
             . '&q[]=first_name:=' . rawurlencode((string) ($patient['first_name'] ?? ''))
             . '&q[]=last_name:=' . rawurlencode((string) ($patient['last_name'] ?? ''));
 
-        $existing = Patient::queryOneByQueryString($query, $client);
+        $existing = Patient::selectByDateOfBirth(
+            Patient::queryManyByQueryString($query, $client),
+            $patient['date_of_birth'] ?? ''
+        );
         if ($existing) {
             return [$existing, false];
         }
@@ -1599,6 +1821,66 @@ class BookingAttemptService
         );
     }
 
+    /**
+     * Check Cliniko's conflict endpoint immediately before capturing Stripe.
+     * This catches bookings created after the availability recheck.
+     *
+     * @return array<string,mixed>|null
+     */
+    private function validateCreatedAppointmentConflicts(string $appointmentId, ApiClientInterface $client): ?array
+    {
+        try {
+            $response = $client->get('individual_appointments/' . rawurlencode($appointmentId) . '/conflicts');
+            $data = is_array($response->data ?? null) ? $response->data : [];
+            $exists = $data['conflicts']['exist'] ?? null;
+
+            if (!$response->isSuccessful() || !is_bool($exists)) {
+                return $this->errorResponse(
+                    503,
+                    'Could not verify the appointment time after creating it.',
+                    ['code' => 'appointment_conflict_check_failed']
+                );
+            }
+
+            if ($exists) {
+                return $this->errorResponse(
+                    409,
+                    'The selected appointment time conflicts with another booking.',
+                    ['code' => 'appointment_time_unavailable']
+                );
+            }
+
+            return null;
+        } catch (\Throwable $e) {
+            Runtime::logException('booking_appointment_conflict_check_failed', $e, [
+                'appointment_id' => $appointmentId,
+            ]);
+
+            return $this->errorResponse(
+                503,
+                'Could not verify the appointment time after creating it.',
+                ['code' => 'appointment_conflict_check_failed']
+            );
+        }
+    }
+
+    /** @param array<string,mixed> $attempt */
+    private function completedBookingAttemptResponse(string $attemptId, array $attempt): array
+    {
+        $this->syncReturnPolicyHistory($attemptId);
+
+        return [
+            'ok' => true,
+            'status' => 200,
+            'result' => [
+                'booking' => $attempt['booking'] ?? [],
+                'payment' => $attempt['payment'] ?? [],
+                'patient_form_id' => $attempt['patient_form_id'] ?? null,
+                'confirmation' => $this->buildConfirmationData($attempt),
+            ],
+        ];
+    }
+
     private function buildTyroInvoiceReference(string $label, string $patientFormId): string
     {
         $prefix = preg_replace('/[^A-Za-z0-9]/', '', strtoupper(substr($label, 0, 10))) ?: 'BOOKING';
@@ -1667,6 +1949,127 @@ class BookingAttemptService
     /**
      * @param array<string,mixed> $attempt
      */
+    private function failFinalizationForUnavailableSlot(
+        string $attemptId,
+        array $attempt,
+        $client,
+        array $validation
+    ): array {
+        $isUnavailable = (string) ($validation['code'] ?? '') === 'appointment_time_unavailable';
+        $code = $isUnavailable ? 'appointment_time_unavailable' : 'appointment_time_recheck_failed';
+        $message = $isUnavailable
+            ? 'That appointment time was just taken. Please choose another time.'
+            : 'We could not confirm that appointment time. Please try again.';
+
+        $failedAttempt = $this->store->update($attemptId, [
+            'status' => 'failed',
+            'progress' => [
+                'code' => $code,
+                'message' => $isUnavailable ? 'The selected appointment time is no longer available.' : 'Availability could not be confirmed.',
+            ],
+            'error' => $message,
+        ]) ?: $attempt;
+
+        $this->refundAndCleanupFailedAttempt($failedAttempt, $client);
+        $latestAttempt = $this->store->get($attemptId) ?: $failedAttempt;
+        $paymentStatus = (string) ($latestAttempt['payment']['status'] ?? '');
+
+        if ($paymentStatus === 'authorization_released') {
+            $message = $isUnavailable
+                ? 'That time was just taken. Your card was not charged; your bank may briefly show a pending authorization that will be released. Please choose another time.'
+                : 'We could not confirm that time. Your card was not charged; your bank may briefly show a pending authorization that will be released. Please try again.';
+        } elseif ($paymentStatus === 'refunded') {
+            $message = $isUnavailable
+                ? 'That time was just taken. A refund has been initiated for your payment. Please choose another time.'
+                : 'We could not confirm that time. A refund has been initiated for your payment. Please try again.';
+        } elseif ($paymentStatus === 'refund_failed' || $paymentStatus === 'authorization_release_failed') {
+            $message = $isUnavailable
+                ? 'That time was just taken. We could not automatically release the payment authorization; please contact the clinic so they can resolve the payment.'
+                : 'We could not confirm that time or release the payment authorization automatically. Please contact the clinic before trying again.';
+        } elseif ($paymentStatus === 'verified' && (string) ($latestAttempt['payment']['gateway'] ?? '') === 'tyrohealth') {
+            $message = 'That time was just taken after payment completed. Please contact the clinic so they can arrange a refund and help you choose another time.';
+        }
+
+        if ($failedAttempt) {
+            $this->webhooks()->queue('booking.failed', $latestAttempt);
+        }
+
+        return $this->errorResponse(
+            $isUnavailable ? 409 : 503,
+            $message,
+            ['code' => $code]
+        );
+    }
+
+    private function acquireAppointmentSlotLock(
+        string $businessId,
+        string $practitionerId,
+        string $appointmentStart
+    ): string {
+        global $wpdb;
+
+        if (!is_object($wpdb) || !method_exists($wpdb, 'get_var') || !method_exists($wpdb, 'prepare')) {
+            throw new \RuntimeException('The booking system could not lock the selected appointment time.');
+        }
+
+        try {
+            $appointmentDate = new DateTimeImmutable($appointmentStart);
+            if (function_exists('wp_timezone')) {
+                $appointmentDate = $appointmentDate->setTimezone(wp_timezone());
+            }
+        } catch (\Throwable $e) {
+            throw new \RuntimeException('The selected appointment time is invalid.', 0, $e);
+        }
+
+        // Serialize this practitioner's same-day bookings, including overlaps
+        // between different appointment types. MySQL lock names cap at 64 chars.
+        $lockName = 'cliniko_slot_' . substr(hash('sha256', serialize([
+            $businessId,
+            $practitionerId,
+            $appointmentDate->format('Y-m-d'),
+        ])), 0, 48);
+
+        $acquired = $wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s, %d)', $lockName, 10));
+        if ((string) $acquired !== '1') {
+            throw new \RuntimeException('This appointment time is being booked. Please try again in a moment.');
+        }
+
+        return $lockName;
+    }
+
+    private function acquireBookingAttemptFinalizeLock(string $attemptId): string
+    {
+        global $wpdb;
+
+        if (!is_object($wpdb) || !method_exists($wpdb, 'get_var') || !method_exists($wpdb, 'prepare')) {
+            throw new \RuntimeException('The booking system could not serialize this finalization.');
+        }
+
+        // MySQL advisory lock names are limited to 64 characters.
+        $lockName = 'cliniko_finalize_' . substr(hash('sha256', $attemptId), 0, 44);
+        $acquired = $wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s, %d)', $lockName, 10));
+        if ((string) $acquired !== '1') {
+            throw new \RuntimeException('This booking is already being finalized.');
+        }
+
+        return $lockName;
+    }
+
+    private function releaseDatabaseAdvisoryLock(string $lockName): void
+    {
+        global $wpdb;
+
+        if ($lockName === '' || !is_object($wpdb) || !method_exists($wpdb, 'get_var') || !method_exists($wpdb, 'prepare')) {
+            return;
+        }
+
+        try {
+            $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lockName));
+        } catch (\Throwable $e) {
+            Runtime::logException('booking_advisory_lock_release_failed', $e, ['lock_name' => $lockName]);
+        }
+    }
+
     private function refundAndCleanupFailedAttempt(array $attempt, $client): void
     {
         $payment = is_array($attempt['payment'] ?? null) ? $attempt['payment'] : [];
@@ -1674,17 +2077,64 @@ class BookingAttemptService
         $paymentRef = trim((string) ($payment['reference'] ?? ''));
         $amount = isset($attempt['amount']) ? (int) $attempt['amount'] : null;
 
-        if ($paymentGateway === 'stripe' && $paymentRef !== '') {
+        if ($paymentGateway === 'stripe') {
             try {
-                (new StripeService())->refundCharge(
-                    $paymentRef,
-                    $amount,
-                    'requested_by_customer',
-                    ['booking_attempt_id' => (string) ($attempt['attempt_id'] ?? ''), 'failure' => 'booking_finalize_failed']
-                );
-                $this->store->update((string) $attempt['attempt_id'], ['payment' => ['status' => 'refunded']]);
+                $stripe = new StripeService();
+                $paymentIntentId = trim((string) ($attempt['stripe_payment_intent_id'] ?? $payment['payment_intent_id'] ?? ''));
+                $intent = $paymentIntentId !== '' ? $stripe->retrievePaymentIntent($paymentIntentId) : null;
+                $intentStatus = (string) ($intent->status ?? '');
+
+                if ($intentStatus === 'requires_capture') {
+                    try {
+                        $cancelled = $stripe->cancelPaymentIntent($paymentIntentId);
+                    } catch (\Throwable $cancelError) {
+                        // A duplicate finalization can race another request that
+                        // already released this authorization. Confirm that state
+                        // before treating the release as failed.
+                        $cancelled = $stripe->retrievePaymentIntent($paymentIntentId);
+                        if ((string) ($cancelled->status ?? '') !== 'canceled') {
+                            throw $cancelError;
+                        }
+                    }
+                    $released = (string) ($cancelled->status ?? '') === 'canceled';
+                    $this->store->update((string) ($attempt['attempt_id'] ?? ''), [
+                        'payment' => ['status' => $released ? 'authorization_released' : 'authorization_release_failed'],
+                    ]);
+                } elseif ($intentStatus === 'canceled') {
+                    $this->store->update((string) ($attempt['attempt_id'] ?? ''), [
+                        'payment' => ['status' => 'authorization_released'],
+                    ]);
+                } elseif ($intentStatus === 'succeeded') {
+                    $charge = $this->stripeChargeForAttempt($attempt, $stripe, $intent);
+                    $paymentRef = $paymentRef !== '' ? $paymentRef : (string) ($charge->id ?? '');
+                    if ($paymentRef === '') {
+                        throw new \RuntimeException('Captured Stripe payment has no verified charge reference.');
+                    }
+
+                    $stripe->refundCharge(
+                        $paymentRef,
+                        $amount,
+                        'requested_by_customer',
+                        ['booking_attempt_id' => (string) ($attempt['attempt_id'] ?? ''), 'failure' => 'booking_finalize_failed']
+                    );
+                    $this->store->update((string) ($attempt['attempt_id'] ?? ''), ['payment' => ['status' => 'refunded']]);
+                } elseif ($paymentRef !== '') {
+                    $stripe->refundCharge(
+                        $paymentRef,
+                        $amount,
+                        'requested_by_customer',
+                        ['booking_attempt_id' => (string) ($attempt['attempt_id'] ?? ''), 'failure' => 'booking_finalize_failed']
+                    );
+                    $this->store->update((string) ($attempt['attempt_id'] ?? ''), ['payment' => ['status' => 'refunded']]);
+                }
             } catch (\Throwable $e) {
-                $this->store->update((string) $attempt['attempt_id'], ['payment' => ['status' => 'refund_failed']]);
+                $this->store->update((string) ($attempt['attempt_id'] ?? ''), [
+                    'payment' => [
+                        'status' => ($payment['status'] ?? '') === 'authorized'
+                            ? 'authorization_release_failed'
+                            : 'refund_failed',
+                    ],
+                ]);
             }
         }
 
@@ -1692,6 +2142,26 @@ class BookingAttemptService
         $attendeeId = trim((string) ($attempt['booking']['attendee_id'] ?? ''));
         if ($patientFormId !== '' && $attendeeId === '') {
             $this->archivePatientFormSafely($patientFormId, $client);
+        }
+    }
+
+    private function cancelAppointmentSafely(
+        string $appointmentId,
+        $client,
+        string $cancellationNote = 'Booking payment could not be completed.'
+    ): bool
+    {
+        try {
+            $response = $client->patch('individual_appointments/' . rawurlencode($appointmentId) . '/cancel', [
+                'cancellation_reason' => 50,
+                'cancellation_note' => $cancellationNote,
+            ]);
+            return $response->isSuccessful();
+        } catch (\Throwable $e) {
+            Runtime::logException('booking_failed_appointment_cancel_failed', $e, [
+                'appointment_id' => $appointmentId,
+            ]);
+            return false;
         }
     }
 

@@ -889,6 +889,34 @@ function test_guest_with_ambiguous_match_can_book_without_changing_the_profile()
     assert_true(!isset($client->requests['PATCH patients/patient_1']), 'An unmatched guest should not write to the existing history');
 }
 
+function test_same_name_and_email_uses_the_record_with_the_same_birth_date(): void
+{
+    $client = $GLOBALS['__attempt_fake_client'];
+    $lookup = 'GET patients?q[]=email:=john%40example.com&q[]=first_name:=John&q[]=last_name:=Doe';
+    $record = patient_payload();
+    $child = ['id' => 'child', 'date_of_birth' => '2012-03-09'] + $record;
+    $parent = ['id' => 'parent', 'date_of_birth' => '1980-05-01'] + $record;
+    $unknown = ['id' => 'unknown', 'date_of_birth' => null] + $record;
+    $method = new ReflectionMethod(BookingAttemptService::class, 'findOrCreatePatient');
+    $method->setAccessible(true);
+    $resolve = static function (array $records, string $birthDate) use ($client, $lookup, $method): array {
+        $client->responses[$lookup] = ['patients' => $records];
+        [$patient, $created] = $method->invoke(new BookingAttemptService(new BookingAttemptStore()), [
+            'email' => 'john@example.com', 'first_name' => 'John', 'last_name' => 'Doe', 'date_of_birth' => $birthDate,
+        ], $client);
+        return [$created ? 'new' : $patient->getId(), $created];
+    };
+
+    assert_same(['child', false], $resolve([$parent, $child], '2012-03-09'), 'The matching date of birth must win over the first record');
+    assert_same(['child', false], $resolve([$parent, $child], '09/03/2012'), 'A dd/mm/yyyy date must match too');
+    assert_same(['unknown', false], $resolve([$parent, $unknown], '2012-03-09'), 'A record without a date of birth is the fallback');
+    assert_same(['new', true], $resolve([$parent, $child], '1999-01-01'), 'Two other people must not receive this booking');
+    assert_same(['new', true], $resolve([$parent], '2012-03-09'), 'One record with another date of birth is someone else');
+    assert_same(['parent', false], $resolve([$parent], '01/05/1980'), 'One record with the same date of birth is used');
+    assert_same(['unknown', false], $resolve([$unknown], '2012-03-09'), 'One record without a date of birth is still used');
+    assert_same(['parent', false], $resolve([$parent], ''), 'Without a submitted date of birth the first record is used');
+}
+
 function run_test(string $name, callable $test): bool
 {
     reset_state();
@@ -920,6 +948,7 @@ $tests = [
     'guest_return_price_uses_one_contact_match' => 'test_guest_return_price_uses_one_contact_match',
     'guest_address_is_independent_of_pricing_and_profile_updates' => 'test_guest_address_is_independent_of_pricing_and_profile_updates',
     'guest_with_ambiguous_match_can_book_without_changing_the_profile' => 'test_guest_with_ambiguous_match_can_book_without_changing_the_profile',
+    'same_name_and_email_uses_the_record_with_the_same_birth_date' => 'test_same_name_and_email_uses_the_record_with_the_same_birth_date',
 ];
 
 $passed = 0;

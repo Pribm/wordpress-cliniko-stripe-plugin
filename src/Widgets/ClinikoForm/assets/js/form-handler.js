@@ -1967,6 +1967,9 @@ function initHeadlessPaymentWatcher() {
     }
     if (paymentForm.dataset.returnPolicyQuoteReady === "1") {
       delete paymentForm.dataset.returnPolicyQuoteReady;
+      if (isVisible(paymentForm) && isStripeSelected()) {
+        await safeInitStripe();
+      }
       return;
     }
     await refreshQuote(false);
@@ -2573,6 +2576,7 @@ function buildHistoryRequestPayload(email, requestId = "") {
     email: String(email || "").trim(),
     appointment_type_id: getPatientHistoryAppointmentTypeId(),
     return_url: getPatientHistoryReturnUrl(),
+    page_id: Number(getPatientHistoryAccessConfig()?.page_id) || 0,
   };
 
   const normalizedRequestId = String(requestId || "").trim();
@@ -2976,8 +2980,13 @@ async function requestPatientHistoryCode(email, requestId = "") {
   return requestPatientHistoryLink(email, requestId);
 }
 
-function requestRebookingCode(email) {
-  return postJsonExpectJson(getPatientHistoryAccessConfig().request_url, { email, flow: "rebooking" });
+function requestRebookingCode(email, pageId = 0) {
+  // The page selects its email wording; the server reads that wording from the saved page.
+  return postJsonExpectJson(getPatientHistoryAccessConfig().request_url, {
+    email,
+    flow: "rebooking",
+    page_id: Number(pageId) || 0,
+  });
 }
 
 async function loadRebookingPrefill(token, pageId) {
@@ -2990,7 +2999,7 @@ async function loadRebookingPrefill(token, pageId) {
   return { response, result: await response.json().catch(() => ({})) };
 }
 
-async function verifyPatientHistoryCode(email, code, challengeToken = "") {
+async function verifyPatientHistoryCode(email, code, challengeToken = "", identity = null) {
   const verifyUrl = String(getPatientHistoryAccessConfig()?.verify_url || "").trim();
   if (!verifyUrl) {
     throw new Error("Patient history verify endpoint is not configured.");
@@ -2998,7 +3007,10 @@ async function verifyPatientHistoryCode(email, code, challengeToken = "") {
 
   return postJsonExpectJson(
     verifyUrl,
-    buildHistoryVerifyPayload(email, code, challengeToken || getPatientHistoryChallengeToken())
+    {
+      ...buildHistoryVerifyPayload(email, code, challengeToken || getPatientHistoryChallengeToken()),
+      ...(identity ? { identity } : {}),
+    }
   );
 }
 
@@ -3833,9 +3845,9 @@ function initPatientHistoryAccess() {
     requestRebookingCode,
     loadRebookingPrefill,
     requestLink: (email, requestId = "") => requestPatientHistoryCode(email, requestId),
-    verifyCode: (email, code, challengeToken = "") => {
+    verifyCode: (email, code, challengeToken = "", identity = null) => {
       if (challengeToken) setPatientHistoryChallengeToken(challengeToken);
-      return verifyPatientHistoryCode(email, code, challengeToken);
+      return verifyPatientHistoryCode(email, code, challengeToken, identity);
     },
     loadLatest: (token = "") => {
       if (token) setPatientHistoryToken(token);
@@ -5675,7 +5687,14 @@ async function handleNextStep() {
       !isClinikoForm
     ) {
       stripeInitStarted = true;
-      await safeInitStripe();
+      // Fetch Stripe.js while the patient finishes the last form step, but do
+      // not mount its iframe into the still-hidden payment panel. Stripe
+      // Elements needs a visible mount point to reliably report `ready`.
+      if (typeof window.ClinikoPreloadStripe === "function") {
+        window.ClinikoPreloadStripe().catch((error) => {
+          console.warn("Stripe.js preload failed; it will retry when payment opens.", error);
+        });
+      }
     }
 
     window.currentStep++;
@@ -5687,6 +5706,8 @@ async function handleNextStep() {
 }
 
 async function safeInitStripe() {
+  // Elementor uses a disabled mock payment panel without a Stripe mount point.
+  if (formHandlerData?.is_elementor_editor) return false;
   if (!isStripeSelected()) return;     // ✅ hard stop
   if (typeof initStripe !== "function") return;
 
@@ -6330,7 +6351,7 @@ function startAttemptStatusPolling(attemptId, attemptToken, onUpdate) {
     }
 
     if (!stopped) {
-      timerId = window.setTimeout(poll, 500);
+      timerId = window.setTimeout(poll, 2000);
     }
   };
 
@@ -6652,7 +6673,7 @@ async function submitBookingForm(
         handleChargeErrors({ message: confirmation.error.message }, errorEl);
         return;
       }
-      if (confirmation?.paymentIntent?.status !== "succeeded") {
+      if (!["requires_capture", "succeeded"].includes(confirmation?.paymentIntent?.status)) {
         handleChargeErrors({ message: "Payment could not be confirmed. Please try again." }, errorEl);
         return;
       }
@@ -6746,6 +6767,10 @@ async function submitBookingForm(
       handleChargeErrors(finalizeResult, errorEl);
       return;
     }
+
+    // Stripe is captured by the server only after Cliniko confirms the slot.
+    // Use the finalized payment record for the receipt and redirect reference.
+    paymentResult = finalizeResult?.result?.payment || paymentResult;
 
     updatePaymentLoader(
       "Appointment confirmed.",

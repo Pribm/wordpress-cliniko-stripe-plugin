@@ -34,7 +34,8 @@ if (!function_exists('cliniko_build_appointment_calendar_context')) {
    *   appointment_type_id?: string,
    *   timezone?: DateTimeZone|string,
    *   per_page?: int,
-   *   month?: string
+   *   month?: string,
+   *   force_refresh?: bool
    * } $args
    *
    * @return array{
@@ -105,7 +106,8 @@ if (!function_exists('cliniko_build_appointment_calendar_context')) {
           $monthEnd->format('Y-m-d'),
           cliniko_client(false),
           $tz,
-          $perPage
+          $perPage,
+          !empty($args['force_refresh'])
         );
       } catch (Throwable $e) {
         $availabilityFailed = true;

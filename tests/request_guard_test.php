@@ -176,6 +176,13 @@ if (!function_exists('wp_parse_url')) {
     }
 }
 
+if (!function_exists('sanitize_email')) {
+    function sanitize_email(string $email): string
+    {
+        return (string) filter_var($email, FILTER_SANITIZE_EMAIL);
+    }
+}
+
 if (!function_exists('wp_salt')) {
     function wp_salt(string $scheme = 'auth'): string
     {
@@ -249,6 +256,7 @@ function test_patient_access_request_is_rate_limited(): void
 {
     $guard = new PublicRequestGuard(new BookingAttemptStore());
     $request = new WP_REST_Request('POST', '/v2/patient-access/request');
+    $request->set_params(['email' => 'patient@example.test']);
 
     for ($attempt = 1; $attempt <= 5; $attempt++) {
         assert_true(
@@ -260,12 +268,25 @@ function test_patient_access_request_is_rate_limited(): void
     $denied = $guard->allowPatientAccessRequest($request);
     assert_true($denied instanceof WP_Error, 'Expected the sixth patient access request to be denied');
     assert_true($denied->get_error_data()['status'] === 429, 'Expected a 429 rate-limit response');
+
+    $request->set_params(['email' => ' PATIENT@example.test ']);
+    $_SERVER['REMOTE_ADDR'] = '192.0.2.50';
+    assert_true($guard->allowPatientAccessRequest($request) instanceof WP_Error, 'Changing network or letter case must not reset the recipient limit');
+
+    $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
+    $allowed = 0;
+    for ($i = 0; $i < 80; $i++) {
+        $request->set_params(['email' => "patient{$i}@example.test"]);
+        $allowed += $guard->allowPatientAccessRequest($request) === true ? 1 : 0;
+    }
+    assert_true($allowed === 54, "Other patients on one network share a 60-request budget; {$allowed} passed after the first 6");
 }
 
 function test_patient_access_verify_is_rate_limited_and_status_handoff_is_retired(): void
 {
     $guard = new PublicRequestGuard(new BookingAttemptStore());
     $verify = new WP_REST_Request('POST', '/v2/patient-access/verify');
+    $verify->set_params(['challenge_token' => 'challenge-one']);
 
     for ($attempt = 1; $attempt <= 15; $attempt++) {
         assert_true(
@@ -277,6 +298,8 @@ function test_patient_access_verify_is_rate_limited_and_status_handoff_is_retire
     $denied = $guard->allowPatientAccessRequest($verify);
     assert_true($denied instanceof WP_Error, 'Expected the sixteenth verification request to be denied');
     assert_true($denied->get_error_data()['status'] === 429, 'Expected a 429 verification rate-limit response');
+    $verify->set_params(['challenge_token' => 'challenge-two']);
+    assert_true($guard->allowPatientAccessRequest($verify) === true, 'One patient must not block another patient verification');
 
     $status = new WP_REST_Request('GET', '/v2/patient-access/request-status');
     $retired = $guard->allowPatientAccessRequest($status);
@@ -321,6 +344,69 @@ function test_rebooking_read_requires_its_own_header_token(): void
     assert_true($guard->allowPatientAccessRead($request) instanceof WP_Error, 'The rebooking token must not unlock legacy patient history.');
 }
 
+function make_attempt_request(BookingAttemptStore $store, string $action): WP_REST_Request
+{
+    $token = PublicRequestGuard::issueAttemptToken();
+    $attempt = $store->create(['status' => 'preflighted', 'attempt_token_hash' => PublicRequestGuard::hashAttemptToken($token)]);
+    $request = new WP_REST_Request('POST', '/v2/booking-attempts/' . $action);
+    $request->set_header('X-ES-Attempt-Token', $token);
+    $request->set_params(['attempt_id' => $attempt['attempt_id']]);
+    return $request;
+}
+
+function test_many_bookings_from_one_ip_do_not_block_each_other(): void
+{
+    $store = new BookingAttemptStore();
+    $guard = new PublicRequestGuard($store);
+    for ($i = 0; $i < 100; $i++) {
+        assert_true($guard->allowBookingPreflight(new WP_REST_Request('POST', '/v2/booking-attempts/preflight')) === true, 'Preflight blocked');
+        assert_true($guard->allowAttemptMutation(make_attempt_request($store, 'finalize')) === true, 'Finalize blocked by other bookings');
+    }
+}
+
+function test_status_polling_and_quotes_do_not_use_booking_budgets(): void
+{
+    $store = new BookingAttemptStore();
+    $guard = new PublicRequestGuard($store);
+    $finalize = make_attempt_request($store, 'finalize');
+    $status = new WP_REST_Request('GET', '/v2/booking-attempts/status');
+    $status->set_header('X-ES-Attempt-Token', (string) $finalize->get_header('X-ES-Attempt-Token'));
+    $status->set_params(['attempt_id' => $finalize->get_param('attempt_id')]);
+    for ($i = 0; $i < 600; $i++) {
+        assert_true($guard->allowAttemptMutation($status) === true, 'Status polling within budget was denied');
+    }
+    assert_true($guard->allowAttemptMutation($status) instanceof WP_Error, 'Status polling must stay limited');
+    assert_true($guard->allowAttemptMutation($finalize) === true, 'Status polling blocked finalize');
+
+    $quote = new WP_REST_Request('POST', '/v2/booking-attempts/return-policy-quote');
+    do {
+        $allowed = $guard->allowBookingQuote($quote);
+    } while ($allowed === true);
+    assert_true($guard->allowBookingPreflight(new WP_REST_Request('POST', '/v2/booking-attempts/preflight')) === true, 'Quotes blocked preflight');
+}
+
+function test_forwarded_ip_is_used_only_behind_a_trusted_proxy(): void
+{
+    define('WP_CLINIKO_TRUSTED_PROXIES', '10.0.0.0/8, 2400:cb00::/32');
+    $_SERVER['HTTP_X_FORWARDED_FOR'] = '1.1.1.1, 203.0.113.9, 10.2.3.4';
+    foreach (['10.1.1.1' => '203.0.113.9', '2400:cb00::1' => '203.0.113.9', '198.51.100.7' => '198.51.100.7'] as $remote => $expected) {
+        $_SERVER['REMOTE_ADDR'] = $remote;
+        assert_true(App\Support\ClientIp::get() === $expected, "Wrong client IP for {$remote}");
+    }
+    unset($_SERVER['HTTP_X_FORWARDED_FOR']);
+    $_SERVER['REMOTE_ADDR'] = '10.1.1.1';
+    assert_true(App\Support\ClientIp::get() === '10.1.1.1', 'Missing header must fall back to the connection');
+    assert_true(App\Support\ClientIp::rateLimitKey() === '10.1.1.1', 'IPv4 limits stay per address');
+
+    // One IPv6 connection controls a whole /64, so it shares one limit.
+    $_SERVER['REMOTE_ADDR'] = '2001:db8:1:2:aaaa::1';
+    $first = App\Support\ClientIp::rateLimitKey();
+    $_SERVER['REMOTE_ADDR'] = '2001:db8:1:2:ffff:1:2:3';
+    assert_true($first === '2001:db8:1:2::/64' && App\Support\ClientIp::rateLimitKey() === $first, 'IPv6 must be limited per /64');
+    $_SERVER['REMOTE_ADDR'] = '2001:db8:1:3::1';
+    assert_true(App\Support\ClientIp::rateLimitKey() !== $first, 'Different /64 networks keep separate limits');
+}
+
 function run_test(string $name, callable $test): bool
 {
     reset_guard_state();
@@ -343,6 +429,9 @@ $tests = [
     'rebooking_read_requires_its_own_header_token' => 'test_rebooking_read_requires_its_own_header_token',
     'patient_access_verify_is_rate_limited_and_status_handoff_is_retired' => 'test_patient_access_verify_is_rate_limited_and_status_handoff_is_retired',
     'retired_legacy_mutations_and_forwarded_ip_spoofing' => 'test_retired_legacy_mutations_and_forwarded_ip_spoofing',
+    'many_bookings_from_one_ip_do_not_block_each_other' => 'test_many_bookings_from_one_ip_do_not_block_each_other',
+    'status_polling_and_quotes_do_not_use_booking_budgets' => 'test_status_polling_and_quotes_do_not_use_booking_budgets',
+    'forwarded_ip_is_used_only_behind_a_trusted_proxy' => 'test_forwarded_ip_is_used_only_behind_a_trusted_proxy',
 ];
 
 $passed = 0;

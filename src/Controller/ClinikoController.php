@@ -4,6 +4,7 @@ namespace App\Controller;
 use App\Infra\JobDispatcher;
 use App\Model\AppointmentType;
 use App\Model\AvailableTimes;
+use App\Service\AppointmentAvailabilityCache;
 use App\Service\BookingFormTemplateCache;
 use App\Service\ClinikoService;
 use App\Service\PatientFormPayloadSanitizer;
@@ -184,6 +185,8 @@ class ClinikoController
         $practitionerId = sanitize_text_field((string) $this->requestParam($request, 'practitioner_id'));
         $page = $this->requestParam($request, 'page');
         $perPage = $this->requestParam($request, 'per_page');
+        $refreshParam = strtolower(trim((string) $this->requestParam($request, 'refresh')));
+        $forceRefresh = in_array($refreshParam, ['1', 'true', 'yes'], true);
 
         if (empty($appointmentTypeId) || empty($from) || empty($to)) {
             return new WP_REST_Response([
@@ -209,7 +212,7 @@ class ClinikoController
 
         // Resolve practitioner if not provided (use first for appointment type)
         if (empty($practitionerId)) {
-            $appointmentType = AppointmentType::find($appointmentTypeId, cliniko_client(false));
+            $appointmentType = AppointmentType::find($appointmentTypeId, cliniko_client(!$forceRefresh));
             if (!$appointmentType) {
                 return new WP_REST_Response([
                     'success' => false,
@@ -228,12 +231,32 @@ class ClinikoController
             $practitionerId = $practitioners[0]->getId();
         }
 
+        $cacheIdentity = [
+            'business_id' => (string) $businessId,
+            'practitioner_id' => (string) $practitionerId,
+            'appointment_type_id' => $appointmentTypeId,
+            'from' => $from,
+            'to' => $to,
+            'page' => $page !== null ? (int) $page : null,
+            'per_page' => $perPage !== null ? (int) $perPage : null,
+        ];
+        $cachedData = $forceRefresh ? null : AppointmentAvailabilityCache::get('available-times', $cacheIdentity);
+        if ($cachedData !== null) {
+            $response = new WP_REST_Response(['success' => true, 'data' => $cachedData], 200);
+            $response->header('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+            $response->header('Pragma', 'no-cache');
+            $response->header('Expires', '0');
+            return $response;
+        }
+
         $available = AvailableTimes::findForPractitionerAppointmentType(
             (string) $businessId,
             $practitionerId,
             $appointmentTypeId,
             $from,
             $to,
+            // AppointmentAvailabilityCache already caches this and is cleared
+            // after bookings; a second HTTP cache would bring stale slots back.
             cliniko_client(false),
             $page !== null ? (int) $page : null,
             $perPage !== null ? (int) $perPage : null
@@ -251,21 +274,26 @@ class ClinikoController
             $available->getAvailableTimes()
         );
 
+        $responseData = [
+            'available_times' => $availableTimes,
+            'total_entries' => $available->getTotalEntries(),
+            'links' => [
+                'self' => $available->getSelfUrl(),
+                'next' => $available->getNextUrl(),
+                'previous' => $available->getPreviousUrl(),
+            ],
+            'appointment_type_id' => $appointmentTypeId,
+            'practitioner_id' => $practitionerId,
+            'from' => $from,
+            'to' => $to,
+        ];
+        if (!$forceRefresh) {
+            AppointmentAvailabilityCache::set('available-times', $cacheIdentity, $responseData);
+        }
+
         $response = new WP_REST_Response([
             'success' => true,
-            'data' => [
-                'available_times' => $availableTimes,
-                'total_entries' => $available->getTotalEntries(),
-                'links' => [
-                    'self' => $available->getSelfUrl(),
-                    'next' => $available->getNextUrl(),
-                    'previous' => $available->getPreviousUrl(),
-                ],
-                'appointment_type_id' => $appointmentTypeId,
-                'practitioner_id' => $practitionerId,
-                'from' => $from,
-                'to' => $to,
-            ],
+            'data' => $responseData,
         ], 200);
 
         $response->header('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
@@ -374,6 +402,8 @@ class ClinikoController
         ));
         $practitionerId = sanitize_text_field((string) $this->requestParam($request, 'practitioner_id'));
         $month = sanitize_text_field((string) $this->requestParam($request, 'month'));
+        $refreshParam = strtolower(trim((string) $this->requestParam($request, 'refresh')));
+        $forceRefresh = in_array($refreshParam, ['1', 'true', 'yes'], true);
 
         if (empty($appointmentTypeId)) {
             return new WP_REST_Response([
@@ -383,7 +413,7 @@ class ClinikoController
         }
 
         if (empty($practitionerId)) {
-            $appointmentType = AppointmentType::find($appointmentTypeId, cliniko_client(false));
+            $appointmentType = AppointmentType::find($appointmentTypeId, cliniko_client(!$forceRefresh));
             if (!$appointmentType) {
                 return new WP_REST_Response([
                     'success' => false,
@@ -431,6 +461,7 @@ class ClinikoController
             'appointment_type_id' => $appointmentTypeId,
             'month' => $month ?: null,
             'per_page' => 100,
+            'force_refresh' => $forceRefresh,
         ]);
 
         $grid = \cliniko_render_appointment_calendar_grid($context);
@@ -598,7 +629,8 @@ class ClinikoController
                     $appointmentTypeId,
                     $from,
                     $to,
-                    $freshClient
+                    $freshClient,
+                    $forceRefresh
                 );
             } catch (\Throwable $e) {
                 $next = null;

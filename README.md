@@ -3,7 +3,7 @@
 Production-ready WordPress plugin that connects Cliniko bookings and patient forms with payment flows in Stripe and Tyro Health, with Elementor widgets for custom booking experiences.
 
 ## Version
-- Current plugin version: `2.3.0`
+- Current plugin version: `2.4.0`
 
 ## Overview
 This plugin supports two booking approaches:
@@ -150,13 +150,12 @@ Publish the form and turn on **Use this page for returning patients** below the 
 
 A confirmed Cliniko booking qualifies as soon as it is recorded, including an upcoming appointment. The flow lists configured appointment types for the verified patient and excludes cancelled bookings and no-shows. Patients receive a six-digit code and short-lived booking links. They can open a mapped form with their saved details or continue with the form they started on. The destination form applies its current questionnaire and return policy when the patient makes the new booking.
 
-The widget renders the returning-patient screen automatically. Use the compatible headless shell on the page so the screen can hand off to the booking form. The widget uses the root HTML template directly, so remove any older manual copy of that template from Elementor Custom Code.
+The widget renders the returning-patient screen automatically. To hand patients over to your own booking form, call `ClinikoReturningPatient.connect()`; see [Returning patient integration](docs/returning-patient-integration.md). Existing shells that expose `ClinikoHeadlessBridge` work unchanged. Remove any older manual copy of the screen from Elementor Custom Code.
 
 ### Root HTML files
 
 | File | Role |
 | --- | --- |
-| [returningPatientCustomCode.html](returningPatientCustomCode.html) | Widget-rendered welcome screen, email verification, appointment selection, and saved-details review. |
 | [medicationSelectionCode.html](medicationSelectionCode.html) | Online Prescriptions medication selection. The **med**, **medicine**, and **medication** query parameters can prefill the medication and open the booking flow directly. |
 | [headless-form-return-pricing.html](headless-form-return-pricing.html) and [headless-legacy1.html](headless-legacy1.html) | Headless booking shell variants that expose **ClinikoHeadlessBridge**. |
 | [headless-shell-calendar.html](headless-shell-calendar.html) | Headless calendar rendering and availability UI. |

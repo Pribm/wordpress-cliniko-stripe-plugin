@@ -507,6 +507,16 @@ class Widget extends Widget_Base
     }
 
     $is_editor = Plugin::$instance->editor->is_edit_mode();
+    if ($is_editor) {
+      $editorPreviewScript = __DIR__ . '/assets/js/returning-patient-editor-preview.js';
+      wp_enqueue_script(
+        'es-hpr-editor-container-preview',
+        plugin_dir_url(__FILE__) . 'assets/js/returning-patient-editor-preview.js',
+        [],
+        is_file($editorPreviewScript) ? (string) filemtime($editorPreviewScript) : null,
+        true
+      );
+    }
     $form_template_id = $settings['cliniko_form_template_id'] ?? null;
     $returnPolicyEnabled = ReturnPolicySettingsRegistry::isEnabled($settings);
 
@@ -678,7 +688,9 @@ class Widget extends Widget_Base
       // elementor control stores lowercase values; normalize for comparisons
       $gateway = isset($settings['custom_form_payment']) ? strtolower(trim($settings['custom_form_payment'])) : '';
 
-      if ($gateway === 'stripe') {
+      // Elementor renders a disabled mock card form in edit mode. Do not load
+      // Stripe's real initializer there; it has no #payment-element mount.
+      if ($gateway === 'stripe' && !$is_editor) {
         wp_enqueue_script(
           'cliniko-stripe-js',
           plugin_dir_url(__FILE__) . 'assets/js/stripe.js',
@@ -775,6 +787,12 @@ class Widget extends Widget_Base
     $patientHistoryAccessEnabled =
       ($settings['appointment_source'] ?? '') === 'custom_form'
       && (($settings['enable_patient_history_access'] ?? '') === 'yes');
+    if ($is_editor && $is_headless && $patientHistoryAccessEnabled) {
+      $editorContainerClass = sanitize_html_class(ltrim(trim((string) ($settings['rebooking_container_class'] ?? '')), '.'));
+      if ($editorContainerClass !== '') {
+        echo '<span data-es-hpr-editor-container-class="' . esc_attr($editorContainerClass) . '" hidden></span>';
+      }
+    }
     $patientHistoryAccessPlacementMode = $settings['patient_history_access_placement_mode'] ?? 'first_question';
     $patientHistoryAccessAnchorQuestion = trim((string) ($settings['patient_history_access_anchor_question'] ?? ''));
     $patientHistoryAccessLimit = isset($settings['patient_history_access_limit'])
@@ -854,6 +872,7 @@ class Widget extends Widget_Base
         'cliniko_embed' => $settings['appointment_source'],
         'form_type' => $form_type,
         'is_headless' => $is_headless,
+        'is_elementor_editor' => $is_editor,
         'return_policy' => $returnPolicyConfig,
         'guest_case_attachments' => $guestCaseAttachmentConfig,
         // expose gateway selection for frontend handlers (keeps original casing if present)
@@ -866,6 +885,7 @@ class Widget extends Widget_Base
           'anchor_question' => $patientHistoryAccessAnchorQuestion,
           'limit' => $patientHistoryAccessLimit,
           'return_url' => $patientHistoryReturnUrl,
+          'page_id' => (int) (get_queried_object_id() ?: get_the_ID()),
           'request_url' => get_site_url() . '/wp-json/v2/patient-access/request',
           'request_status_url' => '', // Retired cross-device token handoff.
           'request_complete_url' => '',

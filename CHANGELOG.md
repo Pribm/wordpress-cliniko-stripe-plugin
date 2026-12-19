@@ -10,6 +10,38 @@
 
 ## [Unreleased]
 
+## [2.4.0] - 2026-12-19
+
+### Security
+- Verification codes can no longer be guessed past the three-attempt limit by rewriting the code token. Tokens are only accepted exactly as issued, and failed attempts are counted per issued code.
+- The patient access code request replies the same way whether or not the email belongs to a patient or has a booking of that type, so it cannot be used to find out who is a patient.
+- Code requests no longer take longer when the email matches. The code token is issued before any lookup, and the lookup and email run after the reply under FastCGI or LiteSpeed. Other servers hold every request to at least 3 seconds.
+- The older code request (with `appointment_type_id`) no longer sends a code or secure link to an email shared by several patients. It sends a note explaining that saved details cannot be opened from a shared address.
+- The old signed patient access token format is no longer accepted. Only encrypted tokens are valid.
+- Rate limits treat each IPv6 /64 network as one visitor, so changing addresses within a network does not bypass them.
+
+### Fixed
+- Returning patients whose email address is shared by several Cliniko records now receive their code. They confirm their first name, last name and date of birth, and only the matching patient's bookings are opened.
+- A new booking only reuses a Cliniko record with the same email, full name and date of birth. Records without a date of birth can still be reused. If the recorded dates of birth differ, for example a child booking under a parent's email and name, a new patient record is created.
+- The returning-patient screen always shows dates of birth as dd/mm/yyyy.
+
+### Changed
+- The saved-details review is a single card. Nested boxes, gradients, shadows and badges were removed, sections are divided by lines, and repeated headings were dropped.
+- Bookings no longer fail with "Too many requests" because of other patients on the same network, booking-progress polling, or price quotes. Payment and finalize requests are limited per booking, and rate-limit windows now reset after 10 minutes instead of being extended by continued traffic.
+- The returning-patient screen no longer blocks a booking when the headless form is slow or not connected. A code stays usable after going back or after a refused resend, and temporary loading failures offer a retry.
+- Returning patients can request a booking code even when others on the same network recently did. Codes are limited to 5 per email address every 10 minutes, with a wider limit per network, and the message says how long to wait.
+- Public rate limits are skipped when the WordPress environment type is `local` or `development`, matching the managed API.
+- The managed API limits each signed-in patient separately instead of sharing one budget across every user of an app.
+- Requests rejected by Cliniko's rate limit are retried after it resets, with a longer wait for booking steps. Failed availability lookups are no longer cached or shown as "no availability".
+- The calendar endpoint now honors its `refresh` parameter, and available times no longer reappear from a second cache after a booking.
+
+### Added
+- Account Builders > Emails has three new tabs for the returning-patient emails: the verification code (with its book-again buttons), the saved booking link, and the shared email notice. Each has editable wording, shared branding, a live preview, and a "Save and send me a test" button. The code and secure links are always included.
+- The booking widget has a Patient Emails section to change that wording and branding for one page. The settings are saved with the page; code requests only send the page ID.
+- `ClinikoReturningPatient.connect()` connects a custom headless form to the returning-patient screen. Every method is optional, and existing `ClinikoHeadlessBridge` shells keep working. See `docs/returning-patient-integration.md`.
+- The Elementor editor lists missing returning-patient setup steps, and patients can request a new code from the verification step.
+- `WP_CLINIKO_TRUSTED_PROXIES` (wp-config.php) identifies the real visitor IP behind a CDN or proxy, and the `cliniko_public_rate_limit` filter adjusts public limits.
+
 ## [2.2.0] - 2026-11-26
 ### Added
 - Added configurable return pricing to the Elementor booking widget. A form answer can select a dedicated appointment type when it matches the patient's Cliniko booking history.

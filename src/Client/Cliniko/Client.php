@@ -16,6 +16,11 @@ class Client implements ApiClientInterface
     private const FALLBACK_SHARD = 'au1';
     private const VALID_SHARD_PATTERN = '/\b\w{2}\d{1,2}\b/i';
     private const DEFAULT_REQUEST_TIMEOUT = 15.0;
+    private const DEFAULT_RATE_LIMIT_WAIT = 3.0;
+    private const BOOKING_RATE_LIMIT_WAIT = 30.0;
+
+    /** Seconds this PHP request may still spend waiting for Cliniko's rate limit to reset. */
+    private static float $rateLimitWait = self::DEFAULT_RATE_LIMIT_WAIT;
 
     private function __construct()
     {
@@ -44,14 +49,47 @@ class Client implements ApiClientInterface
         return "https://api.{$shard}.cliniko.com/v1/";
     }
 
+    /** Booking steps wait longer than page reads instead of failing on a Cliniko 429. */
+    public static function allowBookingRateLimitWait(): void
+    {
+        self::$rateLimitWait = self::BOOKING_RATE_LIMIT_WAIT;
+    }
+
+    /**
+     * Cliniko rejects a 429 request without processing it, so any method can be
+     * repeated safely once the limit resets.
+     *
+     * @param callable():(array<string,mixed>|\WP_Error) $send
+     * @return array<string,mixed>|\WP_Error
+     */
+    private function sendWithRateLimitRetry(callable $send)
+    {
+        while (true) {
+            $response = $send();
+            if (is_wp_error($response) || (int) wp_remote_retrieve_response_code($response) !== 429) {
+                return $response;
+            }
+
+            $reset = (int) wp_remote_retrieve_header($response, 'x-ratelimit-reset');
+            // Jitter keeps waiting requests from all resuming at the same instant.
+            $wait = max(1, $reset - time()) + random_int(0, 1000) / 1000;
+            if ($wait > self::$rateLimitWait) {
+                return $response;
+            }
+
+            self::$rateLimitWait -= $wait;
+            usleep((int) ($wait * 1000000));
+        }
+    }
+
     public function get(string $endpointOrUrl): ClientResponse
     {
         $url = str_starts_with($endpointOrUrl, 'http') ? $endpointOrUrl : $this->baseUrl . ltrim($endpointOrUrl, '/');
 
-        $response = wp_remote_get($url, [
+        $response = $this->sendWithRateLimitRetry(fn() => wp_remote_get($url, [
             'headers' => $this->getDefaultHeaders(),
             'timeout' => $this->requestTimeout(),
-        ]);
+        ]));
 
         return $this->buildClientResponse($response);
     }
@@ -60,13 +98,13 @@ class Client implements ApiClientInterface
     {
         $url = $this->baseUrl . ltrim($endpoint, '/');
 
-        $response = wp_remote_post($url, [
+        $response = $this->sendWithRateLimitRetry(fn() => wp_remote_post($url, [
             'headers' => array_merge($this->getDefaultHeaders(), [
                 'Content-Type' => 'application/json'
             ]),
             'body' => json_encode($data),
             'timeout' => $this->requestTimeout(),
-        ]);
+        ]));
 
         return $this->buildClientResponse($response);
     }
@@ -75,14 +113,14 @@ class Client implements ApiClientInterface
     {
         $url = $this->baseUrl . ltrim($endpoint, '/');
 
-        $response = wp_remote_request($url, [
+        $response = $this->sendWithRateLimitRetry(fn() => wp_remote_request($url, [
             'method' => 'PUT',
             'headers' => array_merge($this->getDefaultHeaders(), [
                 'Content-Type' => 'application/json'
             ]),
             'body' => json_encode($data),
             'timeout' => $this->requestTimeout(),
-        ]);
+        ]));
 
         return $this->buildClientResponse($response);
     }
@@ -91,14 +129,14 @@ class Client implements ApiClientInterface
     {
         $url = $this->baseUrl . ltrim($endpoint, '/');
 
-        $response = wp_remote_request($url, [
+        $response = $this->sendWithRateLimitRetry(fn() => wp_remote_request($url, [
             'method' => 'PATCH',
             'headers' => array_merge($this->getDefaultHeaders(), [
                 'Content-Type' => 'application/json'
             ]),
             'body' => json_encode($data),
             'timeout' => $this->requestTimeout(),
-        ]);
+        ]));
 
         return $this->buildClientResponse($response);
     }
@@ -107,11 +145,11 @@ class Client implements ApiClientInterface
     {
         $url = $this->baseUrl . ltrim($endpoint, '/');
 
-        $response = wp_remote_request($url, [
+        $response = $this->sendWithRateLimitRetry(fn() => wp_remote_request($url, [
             'method' => 'DELETE',
             'headers' => $this->getDefaultHeaders(),
             'timeout' => $this->requestTimeout(),
-        ]);
+        ]));
 
         if (is_wp_error($response)) {
             return new ClientResponse(null, $response->get_error_message());

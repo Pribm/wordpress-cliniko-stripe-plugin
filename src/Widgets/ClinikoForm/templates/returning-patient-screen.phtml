@@ -1,0 +1,5275 @@
+<!-- Returning patient screen rendered by the Cliniko headless widget. -->
+<div class="es-hpr-widget es-hpr-shell" data-es-hpr-widget hidden data-es-hpr-stage="prompt">
+  <!-- es-hpr-config -->
+  <style>
+    /* =========================================================
+       RESPONSIVE LAYOUT SETTINGS — EDIT THESE VALUES ONLY
+
+       IMPORTANT:
+       These are the values you should fine-tune.
+
+       Elementor default breakpoints used by this block:
+       Mobile:  <= 767px
+       Tablet:   768px - 1024px
+       Desktop:  >= 1025px
+       ========================================================= */
+    .es-hpr-widget {
+      /* Fixed navbar heights */
+      --es-hpr-navbar-height-desktop: 140px;
+      --es-hpr-navbar-height-tablet: 90px;
+      --es-hpr-navbar-height-mobile: 100px;
+
+      /* Space around the centered card */
+      --es-hpr-screen-padding-desktop: 36px;
+      --es-hpr-screen-padding-tablet: 24px;
+      --es-hpr-screen-padding-mobile: 14px;
+
+      /* Fine-tune the card's vertical position after centering.
+         0px = mathematically centered.
+         Negative = move up. Positive = move down. */
+      --es-hpr-center-offset-desktop: 0px;
+      --es-hpr-center-offset-tablet: 0px;
+      --es-hpr-center-offset-mobile: 0px;
+      --es-hpr-container-min-height: 0px;
+    }
+
+    /* Desktop is the default active layout. The media queries below
+       replace these active values for tablet and mobile. */
+    html body .es-hpr-widget.es-hpr-shell {
+      --es-hpr-navbar-height: var(--es-hpr-navbar-height-desktop) !important;
+      --es-hpr-screen-padding: var(--es-hpr-screen-padding-desktop) !important;
+      --es-hpr-center-offset: var(--es-hpr-center-offset-desktop) !important;
+
+      /* Existing design variables */
+      --es-hpr-accent: var(--btn-bg, var(--e-global-color-primary, #5eb192));
+      --es-hpr-accent-rgb: var(--btn-bg-rgb, 94, 177, 146);
+      --es-hpr-btn-text: var(--btn-text, var(--e-global-color-primary-contrast, #ffffff));
+      --es-hpr-border: rgba(31, 44, 59, 0.14);
+      --es-hpr-surface: #ffffff;
+      --es-hpr-text: var(--form-text, var(--e-global-color-text, #101828));
+      --es-hpr-title-color: var(--titles-color, var(--e-global-color-text, #101828));
+      --es-hpr-muted: #475467;
+      /* Values and answers stay dark grey even when the theme's text colour is a brand colour. */
+      --es-hpr-ink: #1f2c3b;
+      --es-hpr-accent-dark: #1f4c3b;
+      --es-hpr-danger: #b42318;
+      --es-hpr-success: #065f46;
+      top: 0;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      z-index: 1;
+      width: 100% !important;
+      box-sizing: border-box !important;
+
+      /* FIXED NAVBAR LAYOUT
+
+         The navbar is fixed, so it does not consume normal document space.
+         1. Move this widget down by exactly the navbar height.
+         2. Make its minimum height equal to the remaining viewport.
+
+         Example on desktop with a 120px navbar:
+         min-height = 100vh - 120px
+      */
+      margin-top: var(--es-hpr-navbar-height) !important;
+      margin-block-start: var(--es-hpr-navbar-height) !important;
+      height: auto !important;
+      min-height: calc(100vh - var(--es-hpr-navbar-height)) !important;
+      min-height: calc(100dvh - var(--es-hpr-navbar-height)) !important;
+
+      /* Center the card inside the remaining visible area.
+         IMPORTANT: do NOT use !important on display.
+         The JavaScript intentionally sets root.style.display = "none"
+         when the user continues to the normal booking form. */
+      display: flex;
+      align-items: center !important;
+      justify-content: center !important;
+      padding: var(--es-hpr-screen-padding) !important;
+      overflow-y: auto;
+
+      background: var(--form-bg, #ffffff);
+      color: var(--es-hpr-copy-color, var(--es-hpr-text));
+      font-family: var(--form-font, inherit);
+    }
+
+    .es-hpr-widget > .es-hpr-card {
+      display: grid;
+      width: min(100%, 760px);
+      max-width: 760px;
+      transform: translateY(calc(var(--es-hpr-center-offset) + min(0px, calc((100vh - var(--es-hpr-navbar-height) - var(--es-hpr-container-min-height)) / 2)))) !important;
+      transform: translateY(calc(var(--es-hpr-center-offset) + min(0px, calc((100dvh - var(--es-hpr-navbar-height) - var(--es-hpr-container-min-height)) / 2)))) !important;
+      border: 1px solid rgba(0, 0, 0, 0.08);
+      border-radius: 16px;
+      background: var(--es-hpr-card-background, #ffffff);
+      box-shadow: 0 8px 22px rgba(16, 24, 40, 0.05);
+      box-sizing: border-box;
+    }
+
+    .es-hpr-body {
+      display: grid;
+      gap: var(--es-hpr-gap, 18px);
+      padding: clamp(18px, 3vw, 22px);
+    }
+
+    .es-hpr-head {
+      display: grid;
+      gap: 6px;
+      justify-items: start;
+      text-align: left;
+    }
+
+    .es-hpr-title {
+      margin: 0;
+      font-size: 18px;
+      line-height: 1.3;
+      color: var(--es-hpr-title-color);
+    }
+
+    .es-hpr-helper {
+      margin: 0;
+      color: var(--es-hpr-copy-color, var(--es-hpr-muted));
+      font-size: 14px;
+      line-height: 1.45;
+    }
+
+    .es-hpr-helper[hidden] {
+      display: none;
+    }
+
+    .es-hpr-actions,
+    .es-hpr-item-actions,
+    .es-hpr-preview-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    .es-hpr-row {
+      display: grid;
+      gap: 12px;
+      margin-top: 14px;
+    }
+
+    .es-hpr-identity {
+      display: grid;
+      gap: 12px;
+      margin: 14px 0;
+    }
+
+    .es-hpr-identity .es-hpr-input {
+      padding-right: 12px;
+    }
+
+    .es-hpr-field {
+      display: grid;
+      gap: 6px;
+    }
+
+    .es-hpr-label-row {
+      display: inline-flex;
+      align-items: center;
+      width: fit-content;
+    }
+
+    .es-hpr-label {
+      font-size: 13px;
+      font-weight: 600;
+      color: #344054;
+    }
+
+    .es-hpr-input-wrap {
+      position: relative;
+      display: block;
+    }
+
+    .es-hpr-help-trigger {
+      position: absolute;
+      top: 50%;
+      right: 10px;
+      transform: translateY(-50%);
+      width: 28px;
+      height: 28px;
+      display: inline-grid;
+      align-items: center;
+      justify-content: center;
+      padding: 0;
+      border: 1px solid var(--es-hpr-border);
+      border-radius: 999px;
+      background: var(--es-hpr-surface);
+      color: var(--es-hpr-accent-dark);
+      cursor: pointer;
+      font-size: 13px;
+      font-weight: 800;
+      line-height: 1;
+      transition: border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease;
+    }
+
+    .es-hpr-help-trigger:hover,
+    .es-hpr-help-trigger[aria-expanded="true"] {
+      border-color: var(--es-hpr-accent);
+      background: rgba(var(--es-hpr-accent-rgb), 0.08);
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.06);
+    }
+
+    .es-hpr-help-popover {
+      position: absolute;
+      top: calc(100% + 8px);
+      right: 0;
+      z-index: 12;
+      width: min(320px, calc(100vw - 56px));
+      display: grid;
+      gap: 6px;
+      padding: 10px 12px;
+      border: 1px solid rgba(var(--es-hpr-accent-rgb), 0.18);
+      border-radius: 12px;
+      background: var(--es-hpr-surface);
+      color: var(--es-hpr-accent-dark);
+      font-size: 13px;
+      line-height: 1.45;
+      box-shadow: 0 10px 24px rgba(16, 24, 40, 0.08);
+    }
+
+    .es-hpr-help-popover[hidden] {
+      display: none !important;
+    }
+
+    .es-hpr-help-popover::before {
+      content: "";
+      position: absolute;
+      top: -7px;
+      right: 18px;
+      width: 12px;
+      height: 12px;
+      background: var(--es-hpr-surface);
+      border-top: 1px solid rgba(var(--es-hpr-accent-rgb), 0.18);
+      border-left: 1px solid rgba(var(--es-hpr-accent-rgb), 0.18);
+      transform: rotate(45deg);
+    }
+
+    .es-hpr-input {
+      width: 100%;
+      min-height: 44px;
+      padding: 10px 48px 10px 12px;
+      border: 1px solid var(--es-hpr-border);
+      border-radius: 12px;
+      background: var(--es-hpr-surface);
+      transition: box-shadow 0.2s ease, border-color 0.2s ease;
+    }
+
+    .es-hpr-input:focus {
+      outline: none;
+      border-color: var(--es-hpr-accent);
+      box-shadow: 0 0 0 3px rgba(var(--es-hpr-accent-rgb), 0.15);
+    }
+
+    .es-hpr-btn {
+      min-height: 44px;
+      padding: 12px 18px;
+      border-radius: var(--btn-radius, 12px);
+      border: 1px solid var(--es-hpr-accent);
+      background: var(--es-hpr-surface);
+      color: var(--es-hpr-accent);
+      cursor: pointer;
+      font-size: 16px;
+      font-weight: 600;
+      transition: box-shadow 0.2s ease, background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+    }
+
+    .es-hpr-btn:hover {
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.06);
+      background-color: #5eb192;
+      color: white;
+    }
+
+    .es-hpr-btn--primary {
+      background: var(--es-hpr-accent);
+      border-color: var(--es-hpr-accent);
+      color: var(--es-hpr-btn-text);
+    }
+
+    .es-hpr-btn--primary:hover {
+      background: var(--es-hpr-accent-dark) !important;
+      box-shadow: 0 6px 16px rgba(var(--es-hpr-accent-rgb), 0.24);
+    }
+
+    .es-hpr-btn[disabled] {
+      opacity: 0.65;
+      cursor: not-allowed;
+    }
+
+    .es-hpr-status {
+      display: none;
+      padding: 12px 14px;
+      border-radius: 12px;
+      border: 1px solid transparent;
+      font-size: 14px;
+      line-height: 1.5;
+      color: #344054;
+    }
+
+    .es-hpr-status.is-visible {
+      display: block;
+    }
+
+    .es-hpr-status.is-info {
+      background: rgba(16, 24, 40, 0.04);
+      border-color: rgba(16, 24, 40, 0.06);
+    }
+
+    .es-hpr-status.is-loading {
+      background: rgba(var(--es-hpr-accent-rgb), 0.10);
+      border-color: rgba(var(--es-hpr-accent-rgb), 0.18);
+      color: var(--es-hpr-accent-dark);
+    }
+
+    .es-hpr-status.is-success {
+      background: rgba(18, 183, 106, 0.10);
+      border-color: rgba(18, 183, 106, 0.22);
+      color: var(--es-hpr-success);
+    }
+
+    .es-hpr-status.is-error {
+      background: rgba(217, 45, 32, 0.08);
+      border-color: rgba(217, 45, 32, 0.18);
+      color: var(--es-hpr-danger);
+    }
+
+    .es-hpr-status-content {
+      display: grid;
+      gap: 10px;
+    }
+
+    .es-hpr-status-copy {
+      min-width: 0;
+    }
+
+    .es-hpr-status-action {
+      justify-self: start;
+      min-height: auto;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      color: inherit;
+      cursor: pointer;
+      font: inherit;
+      font-weight: 700;
+      text-decoration: underline;
+      text-underline-offset: 0.14em;
+      box-shadow: none;
+    }
+
+    .es-hpr-status-action:hover {
+      background: transparent;
+      color: inherit;
+      box-shadow: none;
+      opacity: 0.84;
+    }
+
+    .es-hpr-status-action:focus-visible {
+      outline: 2px solid currentColor;
+      outline-offset: 2px;
+    }
+
+    .es-hpr-view {
+      display: none;
+      gap: 14px;
+    }
+
+    .es-hpr-view.is-active {
+      display: grid;
+    }
+
+    .es-hpr-widget[hidden], .es-hpr-widget [hidden] {
+      display: none !important;
+    }
+
+    .es-hpr-onboarding-hidden-container {
+      display: none !important;
+    }
+
+    html body .es-hpr-widget.es-hpr-shell[data-es-hpr-editor] {
+      position: relative !important;
+      margin: var(--es-hpr-navbar-height) 0 0 !important;
+      margin-block-start: var(--es-hpr-navbar-height) !important;
+      min-height: calc(100vh - var(--es-hpr-navbar-height)) !important;
+      min-height: calc(100dvh - var(--es-hpr-navbar-height)) !important;
+      inset: auto;
+      z-index: auto;
+    }
+
+    /* Temporary layout visualization, enabled from the Elementor widget controls. */
+    .es-hpr-widget[data-es-hpr-layout-debug] {
+      outline: 3px solid #e11d48 !important;
+      outline-offset: -3px;
+      z-index: 2147483644 !important;
+    }
+
+    .es-hpr-widget[data-es-hpr-layout-debug]::before,
+    .es-hpr-widget[data-es-hpr-layout-debug]::after {
+      position: fixed !important;
+      left: 0 !important;
+      right: 0 !important;
+      box-sizing: border-box !important;
+      display: flex !important;
+      align-items: flex-start !important;
+      justify-content: flex-start !important;
+      padding: 8px !important;
+      pointer-events: none !important;
+      font: 700 13px/1.2 sans-serif !important;
+      text-align: left !important;
+    }
+
+    .es-hpr-widget[data-es-hpr-layout-debug]::before {
+      content: "RESERVED NAVBAR AREA";
+      top: 0 !important;
+      height: var(--es-hpr-navbar-height) !important;
+      color: #7c2d12 !important;
+      background: rgba(245, 158, 11, 0.12) !important;
+      border: 3px dashed #f59e0b !important;
+      z-index: 2147483647 !important;
+    }
+
+    .es-hpr-widget[data-es-hpr-layout-debug]::after {
+      content: "REMAINING SCREEN AREA";
+      top: var(--es-hpr-navbar-height) !important;
+      height: calc(100vh - var(--es-hpr-navbar-height)) !important;
+      height: calc(100dvh - var(--es-hpr-navbar-height)) !important;
+      color: #9f1239 !important;
+      background: rgba(225, 29, 72, 0.025) !important;
+      border: 3px dashed #e11d48 !important;
+      z-index: 2147483646 !important;
+    }
+
+    .es-hpr-widget[data-es-hpr-layout-debug] > .es-hpr-card {
+      position: relative !important;
+      z-index: 2147483647 !important;
+      outline: 3px solid #2563eb !important;
+      outline-offset: 3px !important;
+    }
+
+    /* Appointment choices: one plain list with hairline dividers, no boxes. */
+    .es-hpr-choices {
+      display: grid;
+      margin: 4px 0 0;
+      border-top: 1px solid var(--es-hpr-border);
+    }
+
+    .es-hpr-choices > .es-hpr-choice-link {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      min-height: 56px;
+      padding: 14px 4px;
+      border-bottom: 1px solid var(--es-hpr-border);
+      color: var(--es-hpr-ink);
+      text-decoration: none;
+      transition: background-color 0.15s ease, color 0.15s ease;
+    }
+
+    .es-hpr-choice-name {
+      min-width: 0;
+      font-size: 16px;
+      font-weight: 600;
+      line-height: 1.35;
+      overflow-wrap: anywhere;
+    }
+
+    .es-hpr-choice-action {
+      display: inline-flex;
+      flex: 0 0 auto;
+      align-items: center;
+      gap: 6px;
+      color: var(--es-hpr-accent-dark);
+      font-size: 14px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    .es-hpr-choice-action::after {
+      content: "\2192";
+      font-size: 16px;
+      line-height: 1;
+      transition: transform 0.15s ease;
+    }
+
+    .es-hpr-choices > .es-hpr-choice-link:hover {
+      background: rgba(var(--es-hpr-accent-rgb), 0.06);
+      color: var(--es-hpr-ink);
+    }
+
+    .es-hpr-choices > .es-hpr-choice-link:hover .es-hpr-choice-action::after {
+      transform: translateX(3px);
+    }
+
+    .es-hpr-choices > .es-hpr-choice-link:focus-visible {
+      outline: 2px solid var(--es-hpr-accent);
+      outline-offset: -2px;
+    }
+
+    .es-hpr-choices > .es-hpr-choice-empty {
+      margin: 0;
+      padding: 16px 4px;
+      border-bottom: 1px solid var(--es-hpr-border);
+      color: var(--es-hpr-muted);
+      font-size: 14px;
+      line-height: 1.5;
+    }
+
+    /* Shown over the page while a "Book again" link opens another page. */
+    .es-hpr-redirect {
+      position: fixed;
+      inset: 0;
+      z-index: 2147483647;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 16px;
+      padding: 24px;
+      background: rgba(255, 255, 255, 0.88);
+      -webkit-backdrop-filter: blur(3px);
+      backdrop-filter: blur(3px);
+      color: #1f2c3b;
+      font-size: 16px;
+      font-weight: 600;
+      line-height: 1.4;
+      text-align: center;
+      opacity: 0;
+      transition: opacity 0.15s ease;
+    }
+
+    .es-hpr-redirect.is-visible {
+      opacity: 1;
+    }
+
+    .es-hpr-redirect-spinner {
+      width: 40px;
+      height: 40px;
+      border: 3px solid rgba(var(--es-hpr-accent-rgb, 94, 177, 146), 0.22);
+      border-top-color: var(--es-hpr-accent, #5eb192);
+      border-radius: 50%;
+      animation: es-hpr-spin 0.8s linear infinite;
+    }
+
+    .es-hpr-redirect-copy {
+      max-width: 32ch;
+      margin: 0;
+      overflow-wrap: anywhere;
+    }
+
+    @keyframes es-hpr-spin {
+      to {
+        transform: rotate(360deg);
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .es-hpr-redirect-spinner {
+        animation-duration: 2.4s;
+      }
+    }
+
+    .es-hpr-choices > .es-hpr-choice-link[aria-busy="true"] .es-hpr-choice-action {
+      opacity: 0.6;
+    }
+
+    .es-hpr-widget[data-es-hpr-stage="choices"] [data-es-hpr-continue-row] {
+      margin-top: 4px;
+    }
+
+    .es-hpr-widget[data-es-hpr-stage="choices"] [data-es-hpr-continue] {
+      width: 100%;
+      height: auto;
+      white-space: normal;
+      line-height: 1.35;
+    }
+
+    .es-hpr-loading {
+      display: grid;
+      gap: 14px;
+      padding: 16px;
+      border: 1px solid #e2e8f0;
+      border-radius: 14px;
+      background: #f8fafc;
+    }
+
+    .es-hpr-loading-copy {
+      margin: 0;
+      color: var(--es-hpr-muted);
+      font-size: 14px;
+      line-height: 1.5;
+    }
+
+    .es-hpr-loading-skeletons {
+      display: grid;
+      gap: 10px;
+    }
+
+    .es-hpr-loading-line {
+      height: 13px;
+      border-radius: 999px;
+      background: linear-gradient(
+        90deg,
+        rgba(var(--es-hpr-accent-rgb), 0.08) 0%,
+        rgba(var(--es-hpr-accent-rgb), 0.18) 50%,
+        rgba(var(--es-hpr-accent-rgb), 0.08) 100%
+      );
+      background-size: 200% 100%;
+      animation: es-hpr-shimmer 1.25s linear infinite;
+    }
+
+    .es-hpr-loading-line--short {
+      width: 38%;
+    }
+
+    .es-hpr-loading-line--medium {
+      width: 62%;
+    }
+
+    .es-hpr-loading-line--long {
+      width: 100%;
+    }
+
+    @keyframes es-hpr-shimmer {
+      0% {
+        background-position: 200% 0;
+      }
+
+      100% {
+        background-position: -200% 0;
+      }
+    }
+
+    .es-hpr-prompt-actions {
+      display: grid;
+      gap: 12px;
+    }
+
+    .es-hpr-widget[data-es-hpr-stage="prompt"] .es-hpr-card {
+      border-color: rgba(var(--es-hpr-accent-rgb), 0.14);
+      background: var(--es-hpr-card-background,
+        radial-gradient(circle at top, rgba(var(--es-hpr-accent-rgb), 0.10), transparent 42%),
+        linear-gradient(180deg, #ffffff 0%, #f8fcfa 100%));
+      box-shadow: 0 24px 52px rgba(16, 24, 40, 0.08);
+      max-height: 600px;
+    }
+
+    .es-hpr-widget[data-es-hpr-stage="prompt"] .es-hpr-body {
+      gap: 0;
+      align-content: center;
+      padding: clamp(18px, 3vw, 28px);
+    }
+
+    .es-hpr-widget[data-es-hpr-stage="prompt"] .es-hpr-head {
+      display: none;
+    }
+
+    .es-hpr-prompt-shell {
+      display: grid;
+      gap: var(--es-hpr-gap, 14px);
+      justify-items: center;
+      text-align: center;
+    }
+
+    .es-hpr-prompt-art {
+      display: grid;
+      justify-items: center;
+      width: 100%;
+    }
+
+    .es-hpr-prompt-custom-image {
+      display: block;
+      width: min(100%, 270px);
+      height: auto;
+      object-fit: contain;
+      object-position: center;
+    }
+
+    .es-hpr-prompt-glow {
+      position: absolute;
+      border-radius: 999px;
+      filter: blur(6px);
+      opacity: 0.7;
+    }
+
+    .es-hpr-prompt-glow--one {
+      top: 22px;
+      left: 22px;
+      width: 120px;
+      height: 120px;
+      background: rgba(var(--es-hpr-accent-rgb), 0.24);
+    }
+
+    .es-hpr-prompt-glow--two {
+      right: 28px;
+      bottom: 34px;
+      width: 92px;
+      height: 92px;
+      background: rgba(var(--es-hpr-accent-rgb), 0.16);
+    }
+
+    .es-hpr-prompt-sheet {
+      position: relative;
+      z-index: 1;
+      width: min(72%, 230px);
+      display: grid;
+      gap: 12px;
+      padding: 22px 18px 18px;
+      border-radius: 24px;
+      background: #ffffff;
+      box-shadow: 0 18px 30px rgba(16, 24, 40, 0.12);
+    }
+
+    .es-hpr-prompt-sheet-top {
+      display: flex;
+      gap: 6px;
+    }
+
+    .es-hpr-prompt-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 999px;
+      background: rgba(var(--es-hpr-accent-rgb), 0.28);
+    }
+
+    .es-hpr-prompt-line {
+      height: 10px;
+      border-radius: 999px;
+      background: rgba(16, 24, 40, 0.08);
+    }
+
+    .es-hpr-prompt-line--title {
+      width: 68%;
+      height: 12px;
+      background: rgba(var(--es-hpr-accent-rgb), 0.38);
+    }
+
+    .es-hpr-prompt-line--short {
+      width: 54%;
+    }
+
+    .es-hpr-prompt-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 2px;
+    }
+
+    .es-hpr-prompt-pill {
+      height: 28px;
+      border-radius: 999px;
+      background: rgba(var(--es-hpr-accent-rgb), 0.14);
+    }
+
+    .es-hpr-prompt-pill--wide {
+      width: 88px;
+    }
+
+    .es-hpr-prompt-pill--mid {
+      width: 66px;
+    }
+
+    .es-hpr-prompt-pill--small {
+      width: 44px;
+    }
+
+    .es-hpr-prompt-badge {
+      position: absolute;
+      right: 26px;
+      bottom: 24px;
+      z-index: 2;
+      width: 54px;
+      height: 54px;
+      display: grid;
+      place-items: center;
+      border-radius: 18px;
+      background: var(--es-hpr-accent);
+      color: var(--es-hpr-btn-text);
+      font-size: 28px;
+      font-weight: 800;
+      line-height: 1;
+      box-shadow: 0 16px 28px rgba(var(--es-hpr-accent-rgb), 0.32);
+    }
+
+    .es-hpr-prompt-copy {
+      display: grid;
+      gap: 8px;
+      justify-items: center;
+    }
+
+    .es-hpr-prompt-kicker {
+      margin: 0;
+      padding: 5px 10px;
+      border-radius: 999px;
+      background: rgba(var(--es-hpr-accent-rgb), 0.10);
+      color: var(--es-hpr-accent-dark);
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+    }
+
+    .es-hpr-prompt-title {
+      margin: 0;
+      font-family: var(--titles-font, var(--form-font, inherit));
+      font-size: clamp(24px, 3.8vw, 32px);
+      font-weight: 800;
+      line-height: 1.08;
+      letter-spacing: -0.04em;
+      color: var(--es-hpr-title-color);
+    }
+
+    .es-hpr-prompt-description {
+      margin: 0;
+      max-width: 44ch;
+      color: var(--es-hpr-copy-color, #475467);
+      font-size: 14px;
+      line-height: 1.55;
+    }
+
+    .es-hpr-prompt-buttons {
+      display: grid;
+      gap: 10px;
+      width: min(100%, 460px);
+    }
+
+    .es-hpr-prompt-buttons .es-hpr-btn {
+      width: 100%;
+      min-height: 46px;
+      padding: 10px 16px;
+      justify-content: center;
+      border-radius: 14px;
+      box-shadow: 0 8px 20px rgba(16, 24, 40, 0.04);
+      font-size: 15px;
+    }
+
+    .es-hpr-list {
+      display: grid;
+      gap: 10px;
+    }
+
+    .es-hpr-item {
+      display: grid;
+      gap: 10px;
+      padding: 14px;
+      border: 1px solid var(--es-hpr-border);
+      border-radius: 14px;
+      background: var(--es-hpr-surface);
+      transition: border-color 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    .es-hpr-item:hover {
+      border-color: var(--es-hpr-accent);
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.06);
+    }
+
+    .es-hpr-item-head {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      align-items: flex-start;
+    }
+
+    .es-hpr-item-title {
+      margin: 0;
+      font-size: 16px;
+    }
+
+    .es-hpr-item-meta,
+    .es-hpr-empty {
+      margin: 0;
+      color: var(--es-hpr-muted);
+      font-size: 14px;
+      line-height: 1.5;
+    }
+
+
+    .es-hpr-preview {
+      display: grid;
+      gap: 16px;
+    }
+
+    .es-hpr-preview-head {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 8px 16px;
+      align-items: baseline;
+    }
+
+    .es-hpr-preview-title {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 600;
+      line-height: 1.3;
+      color: var(--es-hpr-title-color);
+    }
+
+    .es-hpr-preview-copy {
+      margin: 0;
+      color: var(--es-hpr-muted);
+      font-size: 14px;
+      line-height: 1.5;
+    }
+
+    .es-hpr-preview-sections {
+      display: grid;
+      gap: 20px;
+    }
+
+    .es-hpr-block {
+      display: grid;
+      gap: 10px;
+    }
+
+    .es-hpr-block-title {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--es-hpr-title-color);
+    }
+
+    .es-hpr-block-helper {
+      margin: -2px 0 2px;
+      color: var(--es-hpr-muted);
+      font-size: 13px;
+      line-height: 1.45;
+    }
+
+    .es-hpr-summary-grid {
+      display: grid;
+      gap: 10px;
+    }
+
+    .es-hpr-profile-card {
+      display: grid;
+      gap: 16px;
+    }
+
+    .es-hpr-profile-head {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 12px;
+      align-items: flex-start;
+    }
+
+    .es-hpr-profile-intro {
+      display: grid;
+      gap: 4px;
+      min-width: 0;
+    }
+
+    .es-hpr-profile-kicker {
+      margin: 0;
+      color: var(--es-hpr-title-color);
+      font-size: 14px;
+      font-weight: 600;
+    }
+
+    .es-hpr-profile-name {
+      margin: 0;
+      color: var(--es-hpr-title-color);
+      font-size: 20px;
+      font-weight: 600;
+      line-height: 1.25;
+    }
+
+    .es-hpr-profile-copy {
+      margin: 0;
+      color: var(--es-hpr-muted);
+      font-size: 14px;
+      line-height: 1.5;
+      max-width: 60ch;
+    }
+
+    .es-hpr-profile-grid {
+      display: grid;
+      gap: 14px 24px;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    }
+
+    .es-hpr-profile-item {
+      display: grid;
+      gap: 2px;
+      align-content: start;
+    }
+
+    .es-hpr-profile-item--wide {
+      grid-column: 1 / -1;
+    }
+
+    .es-hpr-profile-label {
+      color: var(--es-hpr-muted);
+      font-size: 13px;
+      font-weight: 500;
+    }
+
+    .es-hpr-profile-value {
+      color: var(--es-hpr-ink);
+      font-size: 15px;
+      line-height: 1.45;
+      word-break: break-word;
+    }
+
+    .es-hpr-profile-footer {
+      margin: 0;
+      color: var(--es-hpr-muted);
+      font-size: 13px;
+      line-height: 1.45;
+    }
+
+    .es-hpr-profile-contact {
+      display: grid;
+      gap: 14px;
+      padding-top: 16px;
+      border-top: 1px solid var(--es-hpr-border);
+    }
+
+    .es-hpr-profile-contact-head {
+      display: grid;
+      gap: 4px;
+    }
+
+    .es-hpr-profile-contact-intro {
+      display: grid;
+      gap: 4px;
+      min-width: 0;
+    }
+
+    .es-hpr-profile-contact-grid {
+      display: grid;
+      gap: 14px;
+    }
+
+    .es-hpr-profile-contact-item-head {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      align-items: baseline;
+    }
+
+    .es-hpr-profile-contact-item-head .es-hpr-profile-label {
+      margin: 0;
+    }
+
+    .es-hpr-profile-item.is-editing {
+      color: var(--es-hpr-accent-dark);
+    }
+
+    .es-hpr-profile-contact-editor {
+      display: grid;
+      gap: 14px;
+      padding-top: 14px;
+      border-top: 1px solid var(--es-hpr-border);
+    }
+
+    .es-hpr-profile-contact-editor-head {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 12px;
+      align-items: flex-start;
+    }
+
+    .es-hpr-profile-contact-editor-head .es-hpr-block-title,
+    .es-hpr-profile-contact-editor-head .es-hpr-block-helper {
+      margin-right: 12px;
+    }
+
+    .es-hpr-profile-contact-field {
+      display: grid;
+      gap: 6px;
+    }
+
+    .es-hpr-profile-contact-field--wide {
+      grid-column: 1 / -1;
+    }
+
+    .es-hpr-profile-contact-label {
+      color: var(--es-hpr-muted);
+      font-size: 13px;
+      font-weight: 500;
+    }
+
+    .es-hpr-consent-list {
+      display: grid;
+      gap: 12px;
+    }
+
+    .es-hpr-row-item--consent {
+      gap: 12px;
+      padding: 0;
+      border: 0;
+      color: var(--es-hpr-ink);
+    }
+
+    .es-hpr-row-item--consent.is-complete {
+      border: 0;
+    }
+
+    .es-hpr-consent-kicker {
+      color: var(--es-hpr-muted);
+      font-size: 13px;
+      font-weight: 500;
+    }
+
+    .es-hpr-consent-title {
+      margin: 0;
+      color: var(--es-hpr-title-color);
+      font-size: 16px;
+      font-weight: 600;
+      line-height: 1.45;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+
+    .es-hpr-consent-copy {
+      margin: 0;
+      color: var(--es-hpr-ink);
+      font-size: 15px;
+      line-height: 1.6;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+
+    .es-hpr-consent-copy a {
+      color: inherit;
+    }
+
+    .es-hpr-consent-copy > :first-child {
+      margin-top: 0;
+    }
+
+    .es-hpr-consent-copy > :last-child {
+      margin-bottom: 0;
+    }
+
+    .es-hpr-consent-copy p,
+    .es-hpr-consent-copy ul,
+    .es-hpr-consent-copy ol,
+    .es-hpr-consent-copy h1,
+    .es-hpr-consent-copy h2,
+    .es-hpr-consent-copy h3,
+    .es-hpr-consent-copy h4,
+    .es-hpr-consent-copy h5,
+    .es-hpr-consent-copy h6 {
+      margin: 0 0 12px;
+    }
+
+    .es-hpr-consent-copy ul,
+    .es-hpr-consent-copy ol {
+      padding-left: 20px;
+    }
+
+    .es-hpr-consent-copy li + li {
+      margin-top: 6px;
+    }
+
+    .es-hpr-consent-options {
+      display: grid;
+      gap: 8px;
+    }
+
+    .es-hpr-consent-option {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 4px 0;
+      cursor: pointer;
+    }
+
+    .es-hpr-consent-option:hover,
+    .es-hpr-consent-option.is-selected {
+      color: var(--es-hpr-title-color);
+    }
+
+    .es-hpr-consent-option:focus-within {
+      outline: 2px solid rgba(var(--es-hpr-accent-rgb), 0.35);
+      outline-offset: 2px;
+      border-radius: 4px;
+    }
+
+    .es-hpr-consent-option input {
+      width: 18px;
+      height: 18px;
+      margin: 2px 0 0;
+      flex: 0 0 auto;
+      accent-color: var(--es-hpr-accent);
+    }
+
+    .es-hpr-consent-option-text {
+      flex: 1 1 auto;
+      min-width: 0;
+      color: var(--es-hpr-ink);
+      font-size: 15px;
+      font-weight: 500;
+      line-height: 1.45;
+    }
+
+    .es-hpr-row-item--consent.has-consent-error {
+      border: 0;
+    }
+
+    .es-hpr-consent-error {
+      margin: 2px 0 0;
+      color: var(--es-hpr-danger);
+      font-size: 13px;
+      font-weight: 600;
+      line-height: 1.45;
+    }
+
+    .es-hpr-answer-list {
+      display: grid;
+      gap: 24px;
+    }
+
+    .es-hpr-answer-section {
+      display: grid;
+      gap: 0;
+    }
+
+    .es-hpr-answer-section[hidden] {
+      display: none !important;
+    }
+
+    .es-hpr-answer-section-head {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 4px 12px;
+      align-items: baseline;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--es-hpr-border);
+    }
+
+    .es-hpr-answer-section-title {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--es-hpr-title-color);
+    }
+
+    .es-hpr-answer-section-count {
+      color: var(--es-hpr-muted);
+      font-size: 13px;
+      white-space: nowrap;
+    }
+
+    .es-hpr-answer-section-list {
+      display: grid;
+      gap: 0;
+    }
+
+    .es-hpr-row-item {
+      display: grid;
+      gap: 4px;
+      padding: 12px 0;
+      border-bottom: 1px solid var(--es-hpr-border);
+    }
+
+    .es-hpr-row-item[hidden],
+    .es-hpr-row-item.es-hidden-by-rule,
+    .es-hpr-row-item[data-es-hpr-conditional-state="hidden"] {
+      display: none !important;
+    }
+
+    .es-hpr-answer-section-list > .es-hpr-row-item:last-child,
+    .es-hpr-consent-list > .es-hpr-row-item:last-child {
+      border-bottom: 0;
+    }
+
+    .es-hpr-row-label {
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--es-hpr-muted);
+    }
+
+    .es-hpr-row-value {
+      font-size: 15px;
+      color: var(--es-hpr-ink);
+      word-break: break-word;
+    }
+
+    .es-hpr-question-name {
+      display: block;
+      margin-bottom: 4px;
+      color: var(--es-hpr-title-color);
+      font-weight: 700;
+    }
+
+    .es-hpr-row-item--question {
+      gap: 4px;
+    }
+
+    .es-hpr-row-head {
+      display: flex;
+      flex-wrap: nowrap;
+      justify-content: flex-start;
+      gap: 10px;
+      align-items: flex-start;
+    }
+
+    .es-hpr-row-head-text {
+      flex: 1 1 auto;
+      min-width: 0;
+    }
+
+    .es-hpr-row-head .es-hpr-question-name {
+      margin: 0;
+      font-size: 14px;
+      font-weight: 500;
+      line-height: 1.45;
+      color: var(--es-hpr-muted);
+      overflow-wrap: anywhere;
+    }
+
+    .es-hpr-row-item--question .es-hpr-row-value {
+      color: var(--es-hpr-ink);
+    }
+
+    .es-hpr-question-display {
+      white-space: pre-wrap;
+    }
+
+    .es-hpr-row-placeholder {
+      color: var(--es-hpr-muted);
+      font-style: italic;
+    }
+
+    .es-hpr-btn--small {
+      min-height: 34px;
+      padding: 8px 12px;
+      border-radius: 10px;
+      font-size: 13px;
+    }
+
+    .es-hpr-edit-toggle {
+      min-height: auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      margin-left: auto;
+      flex: 0 0 auto;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      color: var(--es-hpr-accent);
+      cursor: pointer;
+      font: inherit;
+      font-size: 13px;
+      font-weight: 700;
+      line-height: 1.3;
+      box-shadow: none;
+    }
+
+    .es-hpr-edit-toggle:hover {
+      background: transparent;
+      color: var(--es-hpr-accent-dark);
+      box-shadow: none;
+    }
+
+    .es-hpr-edit-toggle:focus-visible {
+      outline: 2px solid rgba(var(--es-hpr-accent-rgb), 0.35);
+      outline-offset: 2px;
+      border-radius: 6px;
+    }
+
+    .es-hpr-edit-toggle-icon {
+      font-size: 12px;
+      line-height: 1;
+    }
+
+    .es-hpr-edit-panel {
+      display: grid;
+      gap: 10px;
+      padding-top: 8px;
+    }
+
+    .es-hpr-edit-panel[hidden] {
+      display: none !important;
+    }
+
+    .es-hpr-edit-panel .es-field {
+      position: relative;
+    }
+
+    .es-hpr-edit-panel .es-textInput,
+    .es-hpr-edit-panel .es-textarea {
+      width: 100%;
+      min-height: 46px;
+      padding: 12px;
+      border: 1px solid var(--es-hpr-border);
+      border-radius: 12px;
+      background: var(--es-hpr-surface);
+      color: black;
+      font: inherit;
+      box-sizing: border-box;
+      transition: box-shadow 0.2s ease, border-color 0.2s ease, background-color 0.2s ease;
+    }
+
+    .es-hpr-edit-panel .es-textarea {
+      min-height: 120px;
+      resize: vertical;
+    }
+
+    .es-hpr-edit-panel .es-textInput:focus,
+    .es-hpr-edit-panel .es-textarea:focus {
+      outline: none;
+      border-color: var(--es-hpr-accent);
+      box-shadow: 0 0 0 3px rgba(var(--es-hpr-accent-rgb), 0.15);
+    }
+
+    .es-hpr-edit-panel .es-options {
+      display: grid;
+      gap: 10px;
+    }
+
+    .es-hpr-edit-panel .es-grid2 {
+      grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    }
+
+    .es-hpr-edit-panel .es-cardOpt {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 11px 14px;
+      border: 1px solid var(--es-hpr-border);
+      border-radius: 10px;
+      background: var(--es-hpr-surface);
+      color: var(--es-hpr-text);
+      text-align: left;
+      cursor: pointer;
+      font: inherit;
+      box-sizing: border-box;
+      transition: border-color 0.15s ease, background-color 0.15s ease;
+    }
+
+    .es-hpr-edit-panel .es-cardOpt:hover,
+    .es-hpr-edit-panel .es-cardOpt[aria-checked="true"],
+    .es-hpr-edit-panel .es-cardOpt[aria-pressed="true"],
+    .es-hpr-edit-panel .es-cardOpt.is-selected {
+      border-color: var(--es-hpr-accent);
+      background: rgba(var(--es-hpr-accent-rgb), 0.08);
+      color: var(--es-hpr-title-color);
+    }
+
+    .es-hpr-edit-panel .es-optIc {
+      flex: 0 0 20px;
+      width: 20px;
+      display: grid;
+      place-items: center;
+      font-size: 15px;
+      opacity: 0.78;
+    }
+
+    .es-hpr-edit-panel .es-optText {
+      flex: 1 1 auto;
+      min-width: 0;
+    }
+
+    .es-hpr-edit-panel .es-optLabel {
+      font-size: 14px;
+      font-weight: 600;
+      line-height: 1.4;
+    }
+
+    .es-hpr-edit-panel .es-otherInputWrap {
+      grid-column: 1 / -1;
+    }
+
+    .es-hpr-preview-actions {
+      display: grid;
+      width: 100%;
+      margin-top: 8px;
+      padding-top: 16px;
+      border-top: 1px solid var(--es-hpr-border);
+    }
+
+    .es-hpr-choice {
+      display: grid;
+      gap: 12px;
+      width: 100%;
+      box-sizing: border-box;
+    }
+
+    /* The action heading repeats the button label, so only the button shows. */
+    .es-hpr-choice-title {
+      display: none;
+    }
+
+    /* "Use another email" is a secondary action: show it as a link. */
+    .es-hpr-preview-head .es-hpr-btn {
+      width: auto;
+      min-height: 0;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      box-shadow: none;
+      color: var(--es-hpr-accent);
+      font-size: 14px;
+      text-decoration: underline;
+      text-underline-offset: 0.15em;
+    }
+
+    .es-hpr-preview-head .es-hpr-btn:hover {
+      background: transparent;
+      box-shadow: none;
+      color: var(--es-hpr-accent-dark);
+    }
+
+    .es-hpr-choice-copy {
+      margin: 0;
+      color: var(--es-hpr-muted);
+      font-size: 14px;
+      line-height: 1.5;
+    }
+
+    .es-hpr-choice .es-hpr-btn {
+      width: 100%;
+      display: inline-flex;
+      justify-content: center;
+    }
+
+    /* Back sits beside the main action instead of stacking above it. */
+    .es-hpr-choice .es-hpr-actions {
+      flex-wrap: nowrap;
+    }
+
+    .es-hpr-choice .es-hpr-actions .es-hpr-btn:not(.es-hpr-btn--primary) {
+      flex: 0 0 auto;
+      width: auto;
+    }
+
+    .es-hpr-choice .es-hpr-actions .es-hpr-btn--primary {
+      flex: 1 1 auto;
+    }
+
+    .es-hpr-empty {
+      margin: 0;
+      color: var(--es-hpr-muted);
+      font-size: 14px;
+    }
+
+
+
+    @media (min-width: 768px) {
+      .es-hpr-prompt-actions {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .es-hpr-prompt-buttons {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .es-hpr-identity {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+
+      .es-hpr-row {
+        grid-template-columns: minmax(0, 1fr) auto;
+        align-items: end;
+      }
+
+      .es-hpr-summary-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .es-hpr-profile-head {
+        align-items: center;
+      }
+    }
+
+    /* =========================================================
+       ELEMENTOR RESPONSIVE BREAKPOINTS
+       ========================================================= */
+
+    /* Tablet: 768px - 1024px */
+    @media (min-width: 768px) and (max-width: 1024px) {
+      html body .es-hpr-widget.es-hpr-shell {
+        --es-hpr-navbar-height: var(--es-hpr-navbar-height-tablet) !important;
+        --es-hpr-screen-padding: var(--es-hpr-screen-padding-tablet) !important;
+        --es-hpr-center-offset: var(--es-hpr-center-offset-tablet) !important;
+      }
+    }
+
+    /* Mobile: <= 767px */
+    @media (max-width: 767px) {
+      html body .es-hpr-widget.es-hpr-shell {
+        --es-hpr-navbar-height: var(--es-hpr-navbar-height-mobile) !important;
+        --es-hpr-screen-padding: var(--es-hpr-screen-padding-mobile) !important;
+        --es-hpr-center-offset: var(--es-hpr-center-offset-mobile) !important;
+      }
+
+      html body .es-hpr-widget.es-hpr-shell > .es-hpr-card {
+        width: 100%;
+      }
+
+      .es-hpr-body {
+        padding: 16px;
+      }
+
+      .es-hpr-btn {
+        width: 100%;
+      }
+
+      .es-hpr-widget[data-es-hpr-stage="prompt"] .es-hpr-body {
+        padding: 16px;
+      }
+
+      .es-hpr-prompt-custom-image {
+        width: min(100%, 220px);
+      }
+
+      .es-hpr-prompt-title {
+        font-size: 24px;
+      }
+    }
+
+    /* Desktop: >= 1025px */
+    @media (min-width: 1025px) {
+      html body .es-hpr-widget.es-hpr-shell {
+        --es-hpr-navbar-height: var(--es-hpr-navbar-height-desktop) !important;
+        --es-hpr-screen-padding: var(--es-hpr-screen-padding-desktop) !important;
+        --es-hpr-center-offset: var(--es-hpr-center-offset-desktop) !important;
+      }
+    }
+  </style>
+
+  <div class="es-hpr-card es-stepCard">
+      <div class="es-hpr-body es-stepBody">
+      <div class="es-hpr-head">
+        <h3 class="es-hpr-title" data-es-hpr-title tabindex="-1"><!-- es-hpr:welcome_title -->Welcome to Easyscripts<!-- /es-hpr --></h3>
+        <p class="es-hpr-helper" data-es-hpr-helper><!-- es-hpr:welcome_text -->Choose how you'd like to continue with your booking.<!-- /es-hpr --></p>
+      </div>
+
+      <div class="es-hpr-status" data-es-hpr-status aria-live="polite"></div>
+
+      <div class="es-hpr-view is-active" data-es-hpr-view="prompt">
+        <div class="es-hpr-prompt-shell">
+          <!-- es-hpr:welcome_image -->
+          <div class="es-hpr-prompt-art">
+            <img class="es-hpr-prompt-custom-image es-hpr-image" src="https://www.easyscripts.com.au/wp-content/uploads/2026/04/WELCOME_SCREEN.png?ver=1774998755" alt="" />
+          </div>
+          <!-- /es-hpr -->
+          <div class="es-hpr-prompt-copy">
+            <p class="es-hpr-prompt-kicker"><!-- es-hpr:welcome_kicker -->Secure online booking<!-- /es-hpr --></p>
+            <h3 class="es-hpr-prompt-title" data-es-hpr-prompt-title><!-- es-hpr:welcome_title -->Welcome to Easyscripts<!-- /es-hpr --></h3>
+            <p class="es-hpr-prompt-description" data-es-hpr-prompt-description><!-- es-hpr:welcome_text -->Choose how you'd like to begin. If you've booked with us before, you can use your saved details to make things a little faster.<!-- /es-hpr --></p>
+          </div>
+          <div class="es-hpr-prompt-buttons">
+            <button type="button" class="es-hpr-btn" data-es-hpr-yes><!-- es-hpr:new_patient -->I'm a new patient<!-- /es-hpr --></button>
+            <button type="button" class="es-hpr-btn es-hpr-btn--primary" data-es-hpr-no><!-- es-hpr:returning_patient -->I have booked before<!-- /es-hpr --></button>
+          </div>
+        </div>
+      </div>
+
+      <div class="es-hpr-view" data-es-hpr-view="loading">
+        <div class="es-hpr-loading">
+          <p class="es-hpr-loading-copy"><!-- es-hpr:loading_title -->Opening your saved details.<!-- /es-hpr --></p>
+          <div class="es-hpr-loading-skeletons" aria-hidden="true">
+            <div class="es-hpr-loading-line es-hpr-loading-line--short"></div>
+            <div class="es-hpr-loading-line es-hpr-loading-line--long"></div>
+            <div class="es-hpr-loading-line es-hpr-loading-line--medium"></div>
+            <div class="es-hpr-loading-line es-hpr-loading-line--long"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="es-hpr-view" data-es-hpr-view="email">
+        <div class="es-hpr-row">
+          <label class="es-hpr-field">
+            <span class="es-hpr-label-row">
+              <span class="es-hpr-label"><!-- es-hpr:email_label -->Email address<!-- /es-hpr --></span>
+            </span>
+            <span class="es-hpr-input-wrap">
+              <input
+                type="email"
+                class="es-hpr-input"
+                data-es-hpr-email
+                autocomplete="email"
+                placeholder="you@example.com"
+              />
+              <button type="button" class="es-hpr-help-trigger" data-es-hpr-help-trigger="email" aria-expanded="false" aria-controls="es-hpr-help-email" aria-label="Why do I need this email?">?</button>
+              <div class="es-hpr-help-popover" id="es-hpr-help-email" data-es-hpr-help="email" hidden>
+                Use the email address you booked with. We’ll send a six-digit code and links for any appointment types you can rebook. Check your inbox and spam folder if it doesn’t arrive right away.
+              </div>
+            </span>
+          </label>
+          <button type="button" class="es-hpr-btn es-hpr-btn--primary" data-es-hpr-send><!-- es-hpr:send_code -->Email me a code<!-- /es-hpr --></button>
+        </div>
+        <div class="es-hpr-actions">
+          <button type="button" class="es-hpr-btn" data-es-hpr-back-to-prompt><!-- es-hpr:back -->Back<!-- /es-hpr --></button>
+        </div>
+      </div>
+
+      <div class="es-hpr-view" data-es-hpr-view="code">
+        <div class="es-hpr-row">
+          <label class="es-hpr-field">
+            <span class="es-hpr-label-row">
+              <span class="es-hpr-label"><!-- es-hpr:code_label -->6-digit code<!-- /es-hpr --></span>
+            </span>
+            <span class="es-hpr-input-wrap">
+              <input
+                type="text"
+                class="es-hpr-input"
+                data-es-hpr-code
+                inputmode="numeric"
+                maxlength="6"
+                autocomplete="one-time-code"
+                placeholder="123456"
+              />
+            </span>
+          </label>
+          <button type="button" class="es-hpr-btn es-hpr-btn--primary" data-es-hpr-verify><!-- es-hpr:verify_code -->Verify code<!-- /es-hpr --></button>
+        </div>
+        <div class="es-hpr-actions">
+          <button type="button" class="es-hpr-btn" data-es-hpr-back-to-email><!-- es-hpr:back -->Back<!-- /es-hpr --></button>
+          <button type="button" class="es-hpr-btn" data-es-hpr-resend><!-- es-hpr:resend_code -->Send a new code<!-- /es-hpr --></button>
+        </div>
+      </div>
+
+      <div class="es-hpr-view" data-es-hpr-view="identity">
+        <div class="es-hpr-identity">
+          <label class="es-hpr-field">
+            <span class="es-hpr-label"><!-- es-hpr:first_name_label -->First name<!-- /es-hpr --></span>
+            <input class="es-hpr-input" type="text" data-es-hpr-first-name autocomplete="given-name" />
+          </label>
+          <label class="es-hpr-field">
+            <span class="es-hpr-label"><!-- es-hpr:last_name_label -->Last name<!-- /es-hpr --></span>
+            <input class="es-hpr-input" type="text" data-es-hpr-last-name autocomplete="family-name" />
+          </label>
+          <label class="es-hpr-field">
+            <span class="es-hpr-label"><!-- es-hpr:birth_date_label -->Date of birth<!-- /es-hpr --></span>
+            <input class="es-hpr-input" type="text" data-es-hpr-birth-date inputmode="numeric" maxlength="10" autocomplete="bday" placeholder="dd/mm/yyyy" />
+          </label>
+        </div>
+        <div class="es-hpr-actions">
+          <button type="button" class="es-hpr-btn" data-es-hpr-identity-back><!-- es-hpr:back -->Back<!-- /es-hpr --></button>
+          <button type="button" class="es-hpr-btn es-hpr-btn--primary" data-es-hpr-identity-confirm><!-- es-hpr:confirm_identity -->Find my bookings<!-- /es-hpr --></button>
+        </div>
+      </div>
+
+      <div class="es-hpr-view" data-es-hpr-view="choices">
+        <div class="es-hpr-choices" data-es-hpr-choices></div>
+      </div>
+
+      <div class="es-hpr-view" data-es-hpr-view="preview">
+        <div class="es-hpr-preview" data-es-hpr-preview></div>
+      </div>
+      <div class="es-hpr-actions" data-es-hpr-continue-row hidden>
+        <button type="button" class="es-hpr-btn" data-es-hpr-continue></button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const containerVisibilityStates = new WeakMap();
+      const RESEND_DELAY_SECONDS = 30;
+
+      // Public integration API. Every connect() method is optional; see
+      // docs/returning-patient-integration.md.
+      let connectedForm = null;
+      let screen = null;
+      window.ClinikoReturningPatient = {
+        connect(form) {
+          connectedForm = form && typeof form === "object" ? form : {};
+          screen?.connected();
+          return window.ClinikoReturningPatient;
+        },
+        open: () => screen?.open(),
+        close: () => screen?.close(),
+        getStage: () => screen?.getStage() || "closed",
+      };
+
+      const widgetSelector = "[data-es-hpr-widget][data-es-hpr-page-id]:not([data-es-hpr-editor])";
+
+      // Hide the configured headless container as soon as this inline script is
+      // parsed. Waiting for DOMContentLoaded lets the form paint before mount().
+      const earlyWidgets = document.querySelectorAll(widgetSelector);
+      if (earlyWidgets.length === 1) {
+        updateConfiguredContainerVisibility(earlyWidgets[0], true);
+      }
+
+      if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", mount, { once: true });
+      } else {
+        mount();
+      }
+
+      function getContainerVisibilityState(root) {
+        let state = containerVisibilityStates.get(root);
+        if (!state) {
+          state = { hidden: new Map(), observer: null };
+          containerVisibilityStates.set(root, state);
+        }
+        return state;
+      }
+
+      function updateConfiguredContainerVisibility(root, onboardingVisible) {
+        const containerClass = String(root.dataset.esHprContainerClass || "").trim();
+        if (!containerClass) return;
+
+        const state = getContainerVisibilityState(root);
+        const restoreContainer = (container, original) => {
+          if (container.isConnected) {
+            if (original.value) {
+              container.style.setProperty("display", original.value, original.priority);
+            } else {
+              container.style.removeProperty("display");
+            }
+          }
+          state.hidden.delete(container);
+        };
+        const updateContainers = () => {
+          const matches = new Set(
+            Array.from(document.getElementsByClassName(containerClass)).filter((container) =>
+              container !== root && !root.contains(container) && !container.contains(root)
+            )
+          );
+
+          state.hidden.forEach((original, container) => {
+            if (!onboardingVisible || !container.isConnected || !matches.has(container)) {
+              restoreContainer(container, original);
+            }
+          });
+
+          if (!onboardingVisible) return;
+
+          matches.forEach((container) => {
+            if (!state.hidden.has(container)) {
+              const original = {
+                value: container.style.getPropertyValue("display"),
+                priority: container.style.getPropertyPriority("display"),
+              };
+              state.hidden.set(container, original);
+            }
+            container.style.setProperty("display", "none", "important");
+          });
+        };
+
+        updateContainers();
+        if (onboardingVisible && !state.observer && document.documentElement) {
+          state.observer = new MutationObserver(updateContainers);
+          state.observer.observe(document.documentElement, {
+            childList: true,
+            subtree: true,
+            attributes: true,
+            attributeFilter: ["class"],
+          });
+        } else if (!onboardingVisible && state.observer) {
+          state.observer.disconnect();
+          state.observer = null;
+        }
+      }
+
+      function mount() {
+        const widgets = document.querySelectorAll(widgetSelector);
+        if (widgets.length !== 1 || document.querySelectorAll('[data-cliniko-headless="1"]').length !== 1) {
+          widgets.forEach((widget) => updateConfiguredContainerVisibility(widget, false));
+          console.warn("[ES Returning Patient] The screen needs exactly one headless booking widget on the page, so it was not shown.");
+          return;
+        }
+        const root = widgets[0];
+        if (root.dataset.esHprMounted) return;
+        root.dataset.esHprMounted = "1";
+        const copy = JSON.parse(root.querySelector("[data-es-hpr-copy]").textContent);
+
+        const refs = {
+          title: root.querySelector("[data-es-hpr-title]"),
+          helper: root.querySelector("[data-es-hpr-helper]"),
+          promptDescription: root.querySelector("[data-es-hpr-prompt-description]"),
+          status: root.querySelector("[data-es-hpr-status]"),
+          views: Array.from(root.querySelectorAll("[data-es-hpr-view]")),
+          yesBtn: root.querySelector("[data-es-hpr-yes]"),
+          noBtn: root.querySelector("[data-es-hpr-no]"),
+          emailInput: root.querySelector("[data-es-hpr-email]"),
+          sendBtn: root.querySelector("[data-es-hpr-send]"),
+          codeInput: root.querySelector("[data-es-hpr-code]"),
+          verifyBtn: root.querySelector("[data-es-hpr-verify]"),
+          backPromptBtn: root.querySelector("[data-es-hpr-back-to-prompt]"),
+          backEmailBtn: root.querySelector("[data-es-hpr-back-to-email]"),
+          resendBtn: root.querySelector("[data-es-hpr-resend]"),
+          firstNameInput: root.querySelector("[data-es-hpr-first-name]"),
+          lastNameInput: root.querySelector("[data-es-hpr-last-name]"),
+          birthDateInput: root.querySelector("[data-es-hpr-birth-date]"),
+          identityBtn: root.querySelector("[data-es-hpr-identity-confirm]"),
+          backIdentityBtn: root.querySelector("[data-es-hpr-identity-back]"),
+          choices: root.querySelector("[data-es-hpr-choices]"),
+          continueBtn: root.querySelector("[data-es-hpr-continue]"),
+          continueRow: root.querySelector("[data-es-hpr-continue-row]"),
+          emailHelp: root.querySelector('[data-es-hpr-help="email"]'),
+          emailHelpButton: root.querySelector('[data-es-hpr-help-trigger="email"]'),
+          preview: root.querySelector("[data-es-hpr-preview]"),
+        };
+
+        const copyStages = { prompt: "welcome", email: "email", code: "code", identity: "identity", choices: "choices", loading: "loading", preview: "review" };
+
+        const state = {
+          stage: "prompt",
+          announcedStage: "closed",
+          busy: false,
+          email: "",
+          challengeToken: "",
+          verifiedCode: "",
+          resendWait: 0,
+          selectedData: null,
+          editingQuestionKeys: new Set(),
+          contactDetailsEditing: false,
+          contactDetailsEditTarget: "",
+          previewStep: "patient",
+        };
+
+        function normalizeText(value) {
+          return String(value || "").replace(/\s+/g, " ").trim();
+        }
+
+        function getAppointmentTypeName() {
+          const candidates = [
+            window.formHandlerData && window.formHandlerData.module_name,
+            window.formHandlerData && window.formHandlerData.appointment_type_name,
+            window.formHandlerData && window.formHandlerData.moduleName,
+            window.formHandlerData && window.formHandlerData.submission_template && window.formHandlerData.submission_template.module_name,
+            window.formHandlerData && window.formHandlerData.submission_template && window.formHandlerData.submission_template.moduleName,
+            document.getElementById("summary-name") && document.getElementById("summary-name").textContent,
+          ];
+
+          for (const candidate of candidates) {
+            const value = normalizeText(candidate);
+            if (value) {
+              return value;
+            }
+          }
+
+          return "";
+        }
+
+        function escapeHtml(value) {
+          return String(value || "")
+            .replaceAll("&", "&amp;")
+            .replaceAll("<", "&lt;")
+            .replaceAll(">", "&gt;")
+            .replaceAll('"', "&quot;")
+            .replaceAll("'", "&#039;");
+        }
+
+        function safeText(value) {
+          return String(value || "").replace(/\s+\*/g, "").replace(/\s+/g, " ").trim();
+        }
+
+        function isPatientConsentQuestion(question) {
+          return normalizeText(safeText(question && question.name || "")).toLowerCase() === "patient consent";
+        }
+
+        function iconFor(label, kind) {
+          const text = String(label || "").trim().toLowerCase();
+          if (text === "yes") return "fa-circle-check";
+          if (text === "no") return "fa-circle-xmark";
+          if (text.includes("other")) return "fa-ellipsis";
+          return kind === "checkbox" ? "fa-square-check" : "fa-circle-dot";
+        }
+
+        function parseLegacySelectedValues(question) {
+          const selected = new Set();
+          const type = String(question && question.type || "").trim().toLowerCase();
+
+          if (type === "radiobuttons" && typeof (question && question.answer) === "string") {
+            const value = safeText(question.answer);
+            if (value) selected.add(value);
+          }
+
+          if (type === "checkboxes" && Array.isArray(question && question.answer)) {
+            question.answer.forEach((item) => {
+              const value = safeText(item);
+              if (value) selected.add(value);
+            });
+          }
+
+          return selected;
+        }
+
+        function normalizeOptionAnswers(list, selectedSet) {
+          return (Array.isArray(list) ? list : [])
+            .map((answer) => {
+              const value = safeText(answer && answer.value || "");
+              if (!value) return null;
+              return {
+                value,
+                selected: !!(answer && answer.selected) || !!(selectedSet && selectedSet.has(value)),
+              };
+            })
+            .filter(Boolean);
+        }
+
+        function normalizeRetrievedSections(sections) {
+          return (Array.isArray(sections) ? sections : []).map((section) => {
+            const sectionSource = section && typeof section === "object" ? section : {};
+            const questions = Array.isArray(section && section.questions) ? section.questions : [];
+
+            return {
+              ...sectionSource,
+              name: String(section && section.name || ""),
+              description: String(section && section.description || ""),
+              questions: questions
+                .map((question) => {
+                  const questionSource = question && typeof question === "object" ? question : {};
+                  const isConsentQuestion = isPatientConsentQuestion(questionSource);
+                  const base = {
+                    ...questionSource,
+                    name: String(question && question.name || ""),
+                    type: String(question && question.type || "text"),
+                    required: !!(question && question.required) || isConsentQuestion,
+                  };
+                  const type = String(base.type || "").trim().toLowerCase();
+
+                  if (type === "signature") {
+                    return null;
+                  }
+
+                  if (type === "checkboxes" || type === "radiobuttons") {
+                    const legacySelected = parseLegacySelectedValues(question);
+                    const sourceAnswers =
+                      Array.isArray(question && question.answers) && question.answers.length > 0
+                        ? question.answers
+                        : Array.from(legacySelected).map((value) => ({ value, selected: true }));
+                    const item = {
+                      ...base,
+                      answers: normalizeOptionAnswers(sourceAnswers, legacySelected),
+                    };
+                    const hasOther =
+                      !!(question && question.other) &&
+                      (
+                        !!question.other.enabled ||
+                        !!question.other.selected ||
+                        String(question.other.value || "").trim() !== ""
+                      );
+
+                    if (hasOther) {
+                      item.other = {
+                        enabled: true,
+                        selected: !!question.other.selected,
+                        value: String(question.other.value || ""),
+                      };
+                    }
+
+                    if (isConsentQuestion) {
+                      item.answers = (Array.isArray(item.answers) ? item.answers : []).map((answer) => ({
+                        ...answer,
+                        selected: false,
+                      }));
+                      item.answer = type === "checkboxes" ? [] : "";
+                      if (item.other && typeof item.other === "object") {
+                        item.other.selected = false;
+                        item.other.value = "";
+                      }
+                    }
+
+                    return item;
+                  }
+
+                  return {
+                    ...base,
+                    answer: isConsentQuestion ? "" : String(question && question.answer || ""),
+                  };
+                })
+                .filter(Boolean),
+            };
+          });
+        }
+
+        function normalizeRetrievedData(data) {
+          if (!data || typeof data !== "object") return data;
+
+          if (!data.prefill || typeof data.prefill !== "object") {
+            data.prefill = {};
+          }
+
+          if (!data.prefill.content || typeof data.prefill.content !== "object") {
+            data.prefill.content = { sections: [] };
+          }
+
+          data.prefill.content.sections = normalizeRetrievedSections(data.prefill.content.sections);
+          return data;
+        }
+
+        function useCurrentQuestionnaire(data) {
+          const form = window.formHandlerData;
+          const currentSections = form?.submission_template?.content?.sections;
+          if (!Array.isArray(currentSections)) return;
+
+          const sameTemplate = String(data.latest_form?.patient_form_template_id || "") === String(form.patient_form_template_id || "");
+          const savedSections = sameTemplate ? normalizeRetrievedSections(data.prefill.content?.sections) : [];
+          const sections = normalizeRetrievedSections(currentSections).map((section) => {
+            const matches = savedSections.filter((saved) => saved.name === section.name);
+            if (matches.length !== 1) return section;
+            return {
+              ...section,
+              questions: section.questions.map((question) => {
+                if (isPatientConsentQuestion(question)) return question;
+                const previous = matches[0].questions.filter((saved) => saved.name === question.name && saved.type === question.type);
+                if (previous.length !== 1) return question;
+                const answer = previous[0];
+                if (!Array.isArray(question.answers)) return { ...question, answer: answer.answer || "" };
+
+                const selected = new Set(answer.answers?.filter((option) => option.selected).map((option) => option.value));
+                return {
+                  ...question,
+                  answers: question.answers.map((option) => ({ ...option, selected: selected.has(option.value) })),
+                  ...(question.other?.enabled && answer.other?.enabled ? { other: { ...answer.other } } : {}),
+                };
+              }),
+            };
+          });
+          data.prefill.content = { sections };
+          // The destination widget owns the questionnaire and booking settings.
+          data.latest_form = null;
+        }
+
+        function getPrefillSections() {
+          const prefill = state.selectedData && state.selectedData.prefill;
+          return Array.isArray(prefill && prefill.content && prefill.content.sections)
+            ? prefill.content.sections
+            : [];
+        }
+
+        function getQuestionRowKey(sectionIndex, questionIndex) {
+          return `${sectionIndex}:${questionIndex}`;
+        }
+
+        function getAllQuestionEntries() {
+          const entries = [];
+
+          getPrefillSections().forEach((section, sectionIndex) => {
+            const questions = Array.isArray(section && section.questions) ? section.questions : [];
+            questions.forEach((question, questionIndex) => {
+              entries.push({
+                section,
+                question,
+                sectionIndex,
+                questionIndex,
+              });
+            });
+          });
+
+          return entries;
+        }
+
+        function getConsentQuestionEntries() {
+          return getAllQuestionEntries().filter((entry) => {
+            return isPatientConsentQuestion(entry && entry.question);
+          });
+        }
+
+        function getPreviewQuestionEntries() {
+          return getAllQuestionEntries().filter((entry) => {
+            return !isPatientConsentQuestion(entry && entry.question);
+          });
+        }
+
+        function getQuestionSummaryText(entries, options = {}) {
+          const allEntries = Array.isArray(entries) ? entries : [];
+          const hiddenKeys = options && options.hiddenKeys instanceof Set
+            ? options.hiddenKeys
+            : null;
+          const list = hiddenKeys
+            ? allEntries.filter((entry) => !hiddenKeys.has(getQuestionRowKey(entry.sectionIndex, entry.questionIndex)))
+            : allEntries;
+
+          if (!list.length) {
+            return hiddenKeys
+              ? "No form fields are currently shown for these answers."
+              : "No reusable form fields were returned for this booking.";
+          }
+
+          const filledCount = list.reduce((count, entry) => {
+            return count + (normalizeQuestionValue(entry && entry.question) ? 1 : 0);
+          }, 0);
+
+          if (list.length === 1) {
+            return filledCount === 1
+              ? "1 form field loaded from the previous booking."
+              : "1 form field loaded from the previous booking. It still needs an answer.";
+          }
+
+          return `${filledCount} of ${list.length} form fields filled from the previous booking.`;
+        }
+
+        function truncateUiText(value, maxLength = 56) {
+          const text = safeText(value);
+          if (!text || text.length <= maxLength) {
+            return text;
+          }
+          return `${text.slice(0, Math.max(0, maxLength - 1)).trim()}...`;
+        }
+
+        function getAppointmentTypeDisplayName(maxLength = 44) {
+          const appointmentTypeName = safeText(getAppointmentTypeName());
+          if (!appointmentTypeName) {
+            return "";
+          }
+
+          const firstSegment = appointmentTypeName.split("-")[0].trim();
+          return truncateUiText(firstSegment, maxLength);
+        }
+
+        function usesCalendarAppointmentSelection() {
+          const raw = String((window.formHandlerData && window.formHandlerData.appointment_time_selection) || "calendar")
+            .trim()
+            .toLowerCase();
+          return raw !== "next_available";
+        }
+
+        function getCheckoutButtonLabel() {
+          const customLabel = usesCalendarAppointmentSelection() ? copy.review_time : copy.review_checkout;
+          if (customLabel) return customLabel;
+          const appointmentTypeName = getAppointmentTypeDisplayName();
+          if (usesCalendarAppointmentSelection()) {
+            return appointmentTypeName
+              ? `Choose ${appointmentTypeName} time`
+              : "Choose appointment time";
+          }
+
+          return appointmentTypeName
+            ? `Proceed to ${appointmentTypeName} checkout`
+            : "Proceed to Checkout";
+        }
+
+        function getConditionalConfig() {
+          const config = window.ES_SHELL_CONDITIONALS;
+          return config && typeof config === "object" ? config : {};
+        }
+
+        function normalizeConditionalText(value) {
+          return String(value || "")
+            .replace(/\s+\*/g, "")
+            .replace(/\s+/g, " ")
+            .trim()
+            .toLowerCase();
+        }
+
+        function getConditionalControllerValue(question) {
+          if (!question || typeof question !== "object") {
+            return null;
+          }
+
+          const type = String(question.type || "").trim().toLowerCase();
+          if (type === "checkboxes") {
+            const selected = (Array.isArray(question.answers) ? question.answers : [])
+              .filter((answer) => !!(answer && answer.selected))
+              .map((answer) => String(answer && answer.value || "").trim())
+              .filter(Boolean);
+
+            if (question.other && question.other.enabled && question.other.selected) {
+              const otherValue = String(question.other.value || "").trim();
+              selected.push(otherValue || "Other");
+            }
+
+            return selected;
+          }
+
+          if (type === "radiobuttons") {
+            const selected = (Array.isArray(question.answers) ? question.answers : [])
+              .find((answer) => !!(answer && answer.selected));
+            if (selected) {
+              return String(selected.value || "").trim();
+            }
+
+            if (question.other && question.other.enabled && question.other.selected) {
+              const otherValue = String(question.other.value || "").trim();
+              return otherValue || "Other";
+            }
+
+            return null;
+          }
+
+          return question.answer ?? null;
+        }
+
+        function matchesConditionalWhen(controllerValue, when) {
+          if (typeof when === "function") {
+            return !!when(controllerValue);
+          }
+
+          if (Array.isArray(when)) {
+            const wanted = when.map((value) => normalizeConditionalText(value));
+            if (Array.isArray(controllerValue)) {
+              return controllerValue
+                .map((value) => normalizeConditionalText(value))
+                .some((value) => wanted.includes(value));
+            }
+            return wanted.includes(normalizeConditionalText(controllerValue));
+          }
+
+          if (Array.isArray(controllerValue)) {
+            return controllerValue
+              .map((value) => normalizeConditionalText(value))
+              .includes(normalizeConditionalText(when));
+          }
+
+          return normalizeConditionalText(controllerValue) === normalizeConditionalText(when);
+        }
+
+        function getConditionalOriginEntries(questionName) {
+          const wanted = normalizeConditionalText(questionName);
+          if (!wanted) return [];
+
+          return getPreviewQuestionEntries().filter((entry) => {
+            return normalizeConditionalText(entry && entry.question && entry.question.name) === wanted;
+          });
+        }
+
+        function getConditionalTargetEntries(rule, originEntry) {
+          const targetTitle = rule && rule.target && (rule.target.title || rule.target.name);
+          const wanted = normalizeConditionalText(targetTitle);
+          if (!wanted) return [];
+
+          const scope = String(rule && rule.scope || "step").trim().toLowerCase();
+          return getPreviewQuestionEntries().filter((entry) => {
+            if (normalizeConditionalText(entry && entry.question && entry.question.name) !== wanted) {
+              return false;
+            }
+
+            if (scope === "form") {
+              return true;
+            }
+
+            if (originEntry && Number.isFinite(originEntry.sectionIndex)) {
+              return entry.sectionIndex === originEntry.sectionIndex;
+            }
+
+            return true;
+          });
+        }
+
+        function clearQuestionValue(question) {
+          if (!question || typeof question !== "object") {
+            return false;
+          }
+
+          let changed = false;
+          const type = String(question.type || "").trim().toLowerCase();
+          if (type === "checkboxes" || type === "radiobuttons") {
+            (Array.isArray(question.answers) ? question.answers : []).forEach((answer) => {
+              if (answer && answer.selected) {
+                answer.selected = false;
+                changed = true;
+              }
+            });
+
+            if (question.other && typeof question.other === "object") {
+              if (question.other.selected) {
+                question.other.selected = false;
+                changed = true;
+              }
+              if (String(question.other.value || "") !== "") {
+                question.other.value = "";
+                changed = true;
+              }
+            }
+
+            if (Array.isArray(question.answer) && question.answer.length) {
+              question.answer = [];
+              changed = true;
+            } else if (typeof question.answer === "string" && String(question.answer || "").trim()) {
+              question.answer = "";
+              changed = true;
+            }
+
+            return changed;
+          }
+
+          if (String(question.answer || "") !== "") {
+            question.answer = "";
+            changed = true;
+          }
+
+          return changed;
+        }
+
+        function getPreviewConditionalState() {
+          const config = getConditionalConfig();
+          const rules = Array.isArray(config.rules) ? config.rules : [];
+          const hiddenKeys = new Set();
+          const targetedKeys = new Set();
+          const visibleTargetKeysByOriginKey = new Map();
+          const originKeyByTargetKey = new Map();
+
+          if (!rules.length) {
+            return {
+              clearOnHide: config.clearOnHide !== false,
+              hiddenKeys,
+              rules,
+              targetedKeys,
+              visibleTargetKeysByOriginKey,
+              originKeyByTargetKey,
+            };
+          }
+
+          rules.forEach((rule) => {
+            const originEntries = getConditionalOriginEntries(rule && rule.origin && rule.origin.name);
+            const scopedOrigins = originEntries.length ? originEntries : [null];
+
+            scopedOrigins.forEach((originEntry) => {
+              getConditionalTargetEntries(rule, originEntry).forEach((targetEntry) => {
+                const key = getQuestionRowKey(targetEntry.sectionIndex, targetEntry.questionIndex);
+                targetedKeys.add(key);
+                hiddenKeys.add(key);
+              });
+            });
+          });
+
+          rules.forEach((rule) => {
+            if (!rule || !rule.origin || !rule.origin.name) {
+              return;
+            }
+
+            const mode = rule.mode === "hide" ? "hide" : "show";
+            const originEntries = getConditionalOriginEntries(rule.origin.name);
+            originEntries.forEach((originEntry) => {
+              const controllerValue = getConditionalControllerValue(originEntry.question);
+              const matched = matchesConditionalWhen(controllerValue, rule.origin.when);
+              const shouldShow = mode === "show" ? matched : !matched;
+              const originKey = getQuestionRowKey(originEntry.sectionIndex, originEntry.questionIndex);
+
+              getConditionalTargetEntries(rule, originEntry).forEach((targetEntry) => {
+                const key = getQuestionRowKey(targetEntry.sectionIndex, targetEntry.questionIndex);
+                targetedKeys.add(key);
+                if (shouldShow) {
+                  hiddenKeys.delete(key);
+                  if (!visibleTargetKeysByOriginKey.has(originKey)) {
+                    visibleTargetKeysByOriginKey.set(originKey, []);
+                  }
+                  const relatedKeys = visibleTargetKeysByOriginKey.get(originKey);
+                  if (!relatedKeys.includes(key)) {
+                    relatedKeys.push(key);
+                  }
+                  if (!originKeyByTargetKey.has(key)) {
+                    originKeyByTargetKey.set(key, originKey);
+                  }
+                } else {
+                  hiddenKeys.add(key);
+                }
+              });
+            });
+          });
+
+          return {
+            clearOnHide: config.clearOnHide !== false,
+            hiddenKeys,
+            rules,
+            targetedKeys,
+            visibleTargetKeysByOriginKey,
+            originKeyByTargetKey,
+          };
+        }
+
+        function getHistoryApi() {
+          return window.ClinikoPatientHistoryAccess || null;
+        }
+
+        function getBridge() {
+          if (connectedForm) return createBridge(connectedForm);
+          return window.ClinikoHeadlessBridge || null;
+        }
+
+        // Adapt the optional connect() methods to the bridge used by this screen.
+        // Missing methods fall back to the plugin's own headless payload and
+        // payment panel.
+        function createBridge(form) {
+          const call = (name, ...args) => (typeof form[name] === "function" ? form[name](...args) : undefined);
+          const paymentPanel = () => document.getElementById("payment_form");
+          const setPaymentVisible = (visible) => {
+            const panel = paymentPanel();
+            if (!panel) return false;
+            panel.hidden = !visible;
+            panel.style.display = visible ? "flex" : "none";
+            return true;
+          };
+
+          const bridge = {
+            getState: () => ({
+              paymentActive: typeof form.isPaymentOpen === "function"
+                ? !!form.isPaymentOpen()
+                : !!paymentPanel()?.getClientRects().length,
+            }),
+            showShell: () => call("show"),
+            hideShell: () => call("hide"),
+            goToFirstStep: async () => call("goToStart"),
+            hasAppointmentSelection: usesCalendarAppointmentSelection,
+            goToAppointmentStep: async () => call("goToAppointment"),
+            setPatientAnswers: (patient) => {
+              if (typeof form.setPatient === "function") return form.setPatient(patient);
+              return window.ClinikoHeadlessCalendar?.updateHeadlessPatient(patient);
+            },
+            setFormTemplate: (templateId) => window.ClinikoHeadlessCalendar?.updateFormTemplate(templateId),
+            setFormSections: (sections) => {
+              const payload = window.clinikoHeadlessPayload;
+              if (!payload) return false;
+              payload.content = { ...payload.content, sections };
+              return true;
+            },
+            applyRetrievedData: async (data) => {
+              let accepted;
+              if (typeof form.applyDetails === "function") {
+                accepted = await form.applyDetails(getSavedDetails(data));
+              } else if (typeof window.clinikoGetHeadlessPayload === "function") {
+                console.error("[ES Returning Patient] Pages that use clinikoGetHeadlessPayload() must pass applyDetails() to ClinikoReturningPatient.connect().");
+                accepted = false;
+              } else {
+                // Creates window.clinikoHeadlessPayload if the page has none yet.
+                window.ClinikoHeadlessCalendar?.updateHeadlessPatient({});
+                accepted = await getHistoryApi().applyPrefill(data, "update");
+                document.dispatchEvent(new CustomEvent("es:headless:payload-updated"));
+              }
+              return { ok: accepted !== false };
+            },
+            enterPaymentStep: async () => {
+              if (typeof form.openPayment === "function") return { ok: await form.openPayment() !== false };
+              const opened = setPaymentVisible(true);
+              if (opened) call("hide");
+              return { ok: opened };
+            },
+            hidePayment: () => {
+              if (typeof form.closePayment === "function") return form.closePayment();
+              return setPaymentVisible(false);
+            },
+          };
+          bridge.showPayment = bridge.enterPaymentStep;
+          return bridge;
+        }
+
+        function getSavedDetails(data) {
+          const prefill = data?.prefill || {};
+          const currentType = String(window.formHandlerData?.module_id || "").trim();
+          const savedType = String(prefill.history?.appointment_type_id || "").trim();
+          const patient = { ...prefill.patient, appointment_start: "", appointment_date: "" };
+          // A saved practitioner may not offer a different appointment type.
+          if (savedType && currentType && savedType !== currentType) patient.practitioner_id = "";
+          return {
+            patient,
+            sections: prefill.content?.sections || [],
+            appointment: data?.appointment || null,
+          };
+        }
+
+        async function waitFor(isReady, timeoutMs) {
+          const startedAt = Date.now();
+          while (!isReady()) {
+            if (Date.now() - startedAt >= timeoutMs) return false;
+            await new Promise((resolve) => window.setTimeout(resolve, 150));
+          }
+          return true;
+        }
+
+        // Custom shells install their bridge after their own setup. Without one,
+        // use the plugin defaults so a missing integration never blocks a booking.
+        async function waitForBridge() {
+          if (await waitFor(() => !!getBridge(), 10000)) return getBridge();
+          console.warn("[ES Returning Patient] No booking form connected. Call ClinikoReturningPatient.connect() to control navigation.");
+          return createBridge({});
+        }
+
+        function shouldOfferBookingAction(message) {
+          const normalized = normalizeText(message).toLowerCase();
+          return (
+            normalized === "no completed booking was found for this appointment type." ||
+            normalized === "no patient record was found for that email address."
+          );
+        }
+
+        async function bookAppointmentFromStatus() {
+          const email = String(state.email || refs.emailInput?.value || "").trim();
+          setStatus("", "info");
+          // Show the form first. Some shells only start once their container is
+          // visible, and a new patient must never be kept from booking.
+          setWidgetVisible(false);
+
+          const ready = getBridge();
+          const bridge = ready || await waitForBridge();
+          if (!root.hidden) return;
+          if (!ready) bridge.showShell();
+          try {
+            if (email) bridge.setPatientAnswers({ email }, { sync: true });
+            await bridge.goToFirstStep({ animate: false, scroll: true });
+          } catch (error) {
+            console.error("[ES Returning Patient] The booking form could not open its first step.", error);
+          }
+        }
+
+        function buildStatusAction(message, options = {}) {
+          if (options && options.action) {
+            return options.action;
+          }
+
+          if (!shouldOfferBookingAction(message)) {
+            return null;
+          }
+
+          const appointmentTypeName = getAppointmentTypeDisplayName();
+          const label = appointmentTypeName
+            ? `Book for ${appointmentTypeName} now`
+            : "Book an appointment now";
+
+          return {
+            label,
+            onClick: () => {
+              void bookAppointmentFromStatus();
+            },
+          };
+        }
+
+        function setStatus(message, tone, options = {}) {
+          refs.status.replaceChildren();
+          refs.status.classList.remove("is-visible", "is-info", "is-loading", "is-success", "is-error");
+
+          if (!message) return;
+
+          refs.status.classList.add("is-visible");
+          refs.status.classList.add(
+            tone === "error"
+              ? "is-error"
+              : tone === "success"
+                ? "is-success"
+                : tone === "loading"
+                  ? "is-loading"
+                  : "is-info"
+          );
+
+          const content = document.createElement("div");
+          content.className = "es-hpr-status-content";
+
+          const copy = document.createElement("div");
+          copy.className = "es-hpr-status-copy";
+          copy.textContent = String(message || "");
+          content.appendChild(copy);
+
+          const action = buildStatusAction(message, options);
+          if (action && typeof action.onClick === "function") {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.className = "es-hpr-status-action";
+            button.textContent = String(action.label || "Continue");
+            button.addEventListener("click", () => {
+              void action.onClick();
+            });
+            content.appendChild(button);
+          }
+
+          refs.status.appendChild(content);
+        }
+
+        function setStage(stage) {
+          state.stage = stage;
+          root.dataset.esHprStage = stage;
+          announceStage();
+          refs.views.forEach((view) => {
+            view.classList.toggle("is-active", view.dataset.esHprView === stage);
+          });
+          refs.continueRow.hidden = !["email", "code", "identity", "choices"].includes(stage);
+          setEmailHelp(false);
+          const stageCopy = copyStages[stage];
+          const helperText = (copy[`${stageCopy}_text`] || "")
+            .replaceAll("{current_appointment_type}", () => getAppointmentTypeName() || "an appointment");
+
+          if (refs.title) {
+            refs.title.textContent = copy[`${stageCopy}_title`];
+          }
+
+          if (refs.helper) {
+            refs.helper.textContent = helperText;
+            refs.helper.hidden = !helperText;
+          }
+          if (stage === "prompt") {
+            refs.promptDescription.textContent = helperText;
+            refs.promptDescription.hidden = !helperText;
+          }
+
+          if (stage === "email") {
+            window.requestAnimationFrame(() => refs.emailInput && refs.emailInput.focus());
+          } else if (stage === "code") {
+            window.requestAnimationFrame(() => refs.codeInput && refs.codeInput.focus());
+          } else if (stage === "identity") {
+            window.requestAnimationFrame(() => refs.firstNameInput.focus());
+          } else if (stage === "choices" || stage === "preview") {
+            window.requestAnimationFrame(() => refs.title.focus());
+          }
+        }
+
+        // Sends only the stage name. Patient details never go through this event.
+        function announceStage() {
+          const stage = root.hidden ? "closed" : state.stage;
+          if (stage === state.announcedStage) return;
+          state.announcedStage = stage;
+          document.dispatchEvent(new CustomEvent("es:returning-patient:stage", { detail: { stage } }));
+        }
+
+        function showPreviewStep(stepName) {
+          state.previewStep = stepName;
+          if (!refs.preview) return;
+
+          const patientStep = refs.preview.querySelector('[data-es-hpr-preview-step="patient"]');
+          const consentStep = refs.preview.querySelector('[data-es-hpr-preview-step="consent"]');
+          const medicalStep = refs.preview.querySelector('[data-es-hpr-preview-step="medical"]');
+
+          if (patientStep) {
+            patientStep.hidden = stepName !== "patient";
+          }
+
+          if (consentStep) {
+            consentStep.hidden = stepName !== "consent";
+          }
+
+          if (medicalStep) {
+            medicalStep.hidden = stepName !== "medical";
+          }
+        }
+
+        function setBusy(isBusy) {
+          state.busy = !!isBusy;
+          [
+            refs.yesBtn,
+            refs.noBtn,
+            refs.sendBtn,
+            refs.verifyBtn,
+            refs.backPromptBtn,
+            refs.backEmailBtn,
+            refs.identityBtn,
+            refs.backIdentityBtn,
+            refs.continueBtn,
+          ].forEach((button) => {
+            if (button) button.disabled = !!isBusy;
+          });
+          updateResendButton();
+
+          root.querySelectorAll("[data-es-hpr-preview] button").forEach((button) => {
+            button.disabled = !!isBusy;
+          });
+
+          root.querySelectorAll("[data-es-hpr-preview] input, [data-es-hpr-preview] textarea, [data-es-hpr-preview] select").forEach((field) => {
+            field.disabled = !!isBusy;
+          });
+        }
+
+        function getActions() {
+          const bridge = getBridge() || createBridge({});
+          return {
+            bridge,
+            applyDefault: (mode) => bridge.applyRetrievedData(state.selectedData, { mode, navigate: true, animate: true }),
+            goToFirstStep: (options) => bridge.goToFirstStep(options || {}),
+            goToAppointmentStep: (options) => bridge.goToAppointmentStep(options || {}),
+            showShell: () => bridge.showShell(),
+            hideShell: () => bridge.hideShell(),
+            enterPaymentStep: (options) => bridge.enterPaymentStep(options || {}),
+            showPayment: () => bridge.showPayment(),
+            hidePayment: () => bridge.hidePayment(),
+            setFormTemplate: (templateId, options) => bridge.setFormTemplate(templateId, options || {}),
+            setPatientAnswers: (patientPatch, options) => bridge.setPatientAnswers(patientPatch || {}, options || {}),
+            setFormSections: (sections, options) => bridge.setFormSections(sections || [], options || {}),
+          };
+        }
+
+        function setConfiguredContainerVisibility(onboardingVisible) {
+          updateConfiguredContainerVisibility(root, onboardingVisible);
+        }
+
+        function setWidgetVisible(visible) {
+          root.hidden = !visible;
+          setConfiguredContainerVisibility(visible);
+          announceStage();
+          const bridge = getBridge();
+          if (!bridge) return;
+          if (visible) {
+            bridge.hideShell();
+          } else {
+            bridge.showShell();
+          }
+        }
+
+        function getRetrievedPreviewStepToRestore() {
+          const step = String(state.previewStep || "").trim().toLowerCase();
+          if (step === "patient" || step === "medical" || step === "consent") {
+            return step;
+          }
+
+          return "medical";
+        }
+
+        function isRetrievedPaymentBackActive() {
+          const bridge = getBridge();
+          if (!bridge || !state.selectedData || typeof bridge.getState !== "function") {
+            return false;
+          }
+
+          const bridgeState = bridge.getState();
+          return !!(bridgeState && bridgeState.paymentActive && typeof bridge.hidePayment === "function");
+        }
+
+        function restoreRetrievedPreviewFromPayment() {
+          const bridge = getBridge();
+          if (!bridge || !state.selectedData) {
+            return false;
+          }
+
+          try {
+            if (typeof bridge.hidePayment === "function") {
+              bridge.hidePayment();
+            }
+          } catch (error) {
+            console.error("[ES Headless Retrieve] Failed to hide the payment step.", error);
+          }
+
+          setStage("preview");
+          setWidgetVisible(true);
+          showPreviewStep(getRetrievedPreviewStepToRestore());
+          setStatus("", "info");
+          return true;
+        }
+
+        function bindRetrievedPaymentBackOverride() {
+          if (window.__esHprPaymentBackOverrideBound) {
+            return;
+          }
+
+          window.__esHprPaymentBackOverrideBound = true;
+          window.addEventListener(
+            "click",
+            (event) => {
+              const target = event.target?.closest?.("[data-es-payment-back], button#go-back-button");
+              if (!target || !isRetrievedPaymentBackActive()) {
+                return;
+              }
+
+              event.preventDefault();
+              event.stopPropagation();
+              if (typeof event.stopImmediatePropagation === "function") {
+                event.stopImmediatePropagation();
+              }
+
+              restoreRetrievedPreviewFromPayment();
+            },
+            true
+          );
+        }
+
+        async function notifyListener(context) {
+          if (typeof window.onPatientRetrieveData !== "function") {
+            return true;
+          }
+
+          try {
+            const result = await window.onPatientRetrieveData(context);
+            if (result === false) return false;
+            if (result && typeof result === "object" && result.preventDefault) return false;
+          } catch (error) {
+            console.error("[ES Headless Retrieve] Listener error.", error);
+          }
+
+          return true;
+        }
+
+        function normalizeQuestionValue(question) {
+          const type = String((question && question.type) || "").trim().toLowerCase();
+          if (type === "checkboxes" || type === "radiobuttons") {
+            const selected = [];
+            const answers = Array.isArray(question && question.answers) ? question.answers : [];
+            answers.forEach((answer) => {
+              if (answer && answer.selected) {
+                const value = String(answer.value || "").trim();
+                if (value) selected.push(value);
+              }
+            });
+
+            if (question && question.other && question.other.selected) {
+              const otherValue = String(question.other.value || "").trim();
+              if (otherValue) selected.push(otherValue);
+            }
+
+            return selected.join(", ");
+          }
+
+          return String((question && question.answer) || "").trim();
+        }
+
+        function updateQuestionSummaryHelper(hiddenKeys) {
+          const helper = refs.preview && refs.preview.querySelector("[data-es-hpr-question-helper]");
+          if (!helper) return;
+          helper.textContent = getQuestionSummaryText(getPreviewQuestionEntries(), {
+            hiddenKeys: hiddenKeys instanceof Set ? hiddenKeys : undefined,
+          });
+        }
+
+        function updateQuestionRowDisplay(row, question) {
+          if (!row) return;
+          const display = row.querySelector("[data-es-hpr-question-display]");
+          if (!display) return;
+
+          const value = normalizeQuestionValue(question);
+          display.textContent = value || "No answer yet";
+          display.classList.toggle("es-hpr-row-placeholder", !value);
+        }
+
+        function setQuestionRowHiddenState(row, shouldHide) {
+          if (!row) return;
+          row.hidden = !!shouldHide;
+          row.setAttribute("aria-hidden", shouldHide ? "true" : "false");
+          row.classList.toggle("es-hidden-by-rule", !!shouldHide);
+          row.setAttribute("data-es-hpr-conditional-state", shouldHide ? "hidden" : "shown");
+        }
+
+        function isTextEntryElement(element) {
+          if (!element || !(element instanceof HTMLElement)) {
+            return false;
+          }
+
+          const tagName = String(element.tagName || "").toLowerCase();
+          if (tagName === "textarea") {
+            return true;
+          }
+
+          if (tagName !== "input") {
+            return false;
+          }
+
+          const type = String(element.type || "").trim().toLowerCase();
+          return ![
+            "button",
+            "checkbox",
+            "radio",
+            "hidden",
+            "submit",
+            "reset",
+            "file",
+            "image",
+            "range",
+            "color",
+          ].includes(type);
+        }
+
+        function captureQuestionRowFocus(row) {
+          const active = document.activeElement;
+          if (!row || !active || !(active instanceof HTMLElement) || !row.contains(active)) {
+            return null;
+          }
+
+          const focusState = {
+            kind: "",
+            optionKind: "",
+            optionValue: "",
+            selectionStart: null,
+            selectionEnd: null,
+            selectionDirection: "",
+          };
+
+          if (active.hasAttribute("data-es-hpr-question-edit-toggle")) {
+            focusState.kind = "edit-toggle";
+          } else if (active.hasAttribute("data-es-hpr-question-other-input")) {
+            focusState.kind = "other-input";
+          } else if (active.hasAttribute("data-es-hpr-question-text-input")) {
+            focusState.kind = "text-input";
+          } else if (active.hasAttribute("data-es-hpr-question-textarea")) {
+            focusState.kind = "textarea";
+          } else if (active.hasAttribute("data-es-hpr-option-value")) {
+            focusState.kind = "option";
+            focusState.optionKind = String(active.getAttribute("data-es-hpr-option-kind") || "");
+            focusState.optionValue = String(active.getAttribute("data-es-hpr-option-value") || "");
+          } else if (isTextEntryElement(active)) {
+            focusState.kind = String(active.tagName || "").toLowerCase() === "textarea"
+              ? "textarea"
+              : "text-input";
+          } else if (String(active.tagName || "").toLowerCase() === "button") {
+            focusState.kind = "button";
+          }
+
+          if (
+            focusState.kind === "text-input" ||
+            focusState.kind === "textarea" ||
+            focusState.kind === "other-input"
+          ) {
+            if (typeof active.selectionStart === "number") {
+              focusState.selectionStart = active.selectionStart;
+            }
+            if (typeof active.selectionEnd === "number") {
+              focusState.selectionEnd = active.selectionEnd;
+            }
+            if (typeof active.selectionDirection === "string") {
+              focusState.selectionDirection = active.selectionDirection;
+            }
+          }
+
+          return focusState.kind ? focusState : null;
+        }
+
+        function focusQuestionRowControl(row, focusState, options = {}) {
+          if (!row) return false;
+
+          const kind = String(focusState && focusState.kind || "").trim();
+          let target = null;
+
+          if (kind === "edit-toggle") {
+            target = row.querySelector("[data-es-hpr-question-edit-toggle]");
+          } else if (kind === "other-input") {
+            target = row.querySelector("[data-es-hpr-question-other-input]");
+          } else if (kind === "text-input") {
+            target = row.querySelector("[data-es-hpr-question-text-input]");
+          } else if (kind === "textarea") {
+            target = row.querySelector("[data-es-hpr-question-textarea]");
+          } else if (kind === "option") {
+            const buttons = Array.from(row.querySelectorAll("[data-es-hpr-option-value]"));
+            target = buttons.find((button) => {
+              return String(button.getAttribute("data-es-hpr-option-kind") || "") === String(focusState.optionKind || "") &&
+                String(button.getAttribute("data-es-hpr-option-value") || "") === String(focusState.optionValue || "");
+            }) || null;
+          } else if (kind === "button") {
+            target =
+              row.querySelector("[data-es-hpr-question-edit-toggle]") ||
+              row.querySelector("[data-es-hpr-question-other-input]") ||
+              row.querySelector("[data-es-hpr-question-text-input]") ||
+              row.querySelector("[data-es-hpr-question-textarea]") ||
+              row.querySelector("[data-es-hpr-option-value]");
+          }
+
+          if (!target) {
+            return false;
+          }
+
+          try {
+            if (options.preventScroll === false) {
+              target.focus();
+            } else {
+              target.focus({ preventScroll: true });
+            }
+          } catch (_) {
+            try {
+              target.focus();
+            } catch (_) {}
+          }
+
+          if (
+            (kind === "text-input" || kind === "textarea" || kind === "other-input") &&
+            typeof target.setSelectionRange === "function"
+          ) {
+            const valueLength = String(target.value || "").length;
+            const start = Number.isFinite(focusState.selectionStart)
+              ? Math.min(focusState.selectionStart, valueLength)
+              : valueLength;
+            const end = Number.isFinite(focusState.selectionEnd)
+              ? Math.min(focusState.selectionEnd, valueLength)
+              : valueLength;
+
+            try {
+              target.setSelectionRange(start, end, focusState.selectionDirection || "none");
+            } catch (_) {}
+          }
+
+          return true;
+        }
+
+        function focusFirstQuestionRowControl(row, options = {}) {
+          if (!row) return false;
+
+          const target =
+            row.querySelector("[data-es-hpr-question-text-input]") ||
+            row.querySelector("[data-es-hpr-question-textarea]") ||
+            row.querySelector("[data-es-hpr-question-other-input]") ||
+            row.querySelector("[data-es-hpr-option-value]") ||
+            row.querySelector("[data-es-hpr-question-edit-toggle]");
+
+          if (!target) {
+            return false;
+          }
+
+          try {
+            if (options.preventScroll === false) {
+              target.focus();
+            } else {
+              target.focus({ preventScroll: true });
+            }
+          } catch (_) {
+            try {
+              target.focus();
+            } catch (_) {}
+          }
+
+          return true;
+        }
+
+        function getSectionGroupKey(sectionIndex) {
+          return `section:${Number(sectionIndex)}`;
+        }
+
+        function getSectionHeading(section, sectionIndex) {
+          return safeText(section && section.name || "") || `Section ${Number(sectionIndex) + 1}`;
+        }
+
+        function getSectionQuestionCountLabel(count) {
+          return count === 1 ? "1 question" : `${count} questions`;
+        }
+
+        function ensureAnswerSection(answerList, section, sectionIndex) {
+          if (!answerList) return null;
+
+          const sectionKey = getSectionGroupKey(sectionIndex);
+          let sectionEl = answerList.querySelector(`[data-es-hpr-answer-section="${sectionKey}"]`);
+          if (!sectionEl) {
+            sectionEl = document.createElement("section");
+            sectionEl.className = "es-hpr-answer-section";
+            sectionEl.setAttribute("data-es-hpr-answer-section", sectionKey);
+            sectionEl.setAttribute("data-es-hpr-section-index", String(sectionIndex));
+
+            const head = document.createElement("div");
+            head.className = "es-hpr-answer-section-head";
+
+            const headingWrap = document.createElement("div");
+
+            const title = document.createElement("h6");
+            title.className = "es-hpr-answer-section-title";
+            title.textContent = getSectionHeading(section, sectionIndex);
+            headingWrap.appendChild(title);
+
+            const count = document.createElement("span");
+            count.className = "es-hpr-answer-section-count";
+            count.setAttribute("data-es-hpr-answer-section-count", "");
+            count.textContent = getSectionQuestionCountLabel(0);
+
+            head.appendChild(headingWrap);
+            head.appendChild(count);
+
+            const list = document.createElement("div");
+            list.className = "es-hpr-answer-section-list";
+            list.setAttribute("data-es-hpr-answer-section-list", sectionKey);
+
+            sectionEl.appendChild(head);
+            sectionEl.appendChild(list);
+            answerList.appendChild(sectionEl);
+          }
+
+          return sectionEl.querySelector(`[data-es-hpr-answer-section-list="${sectionKey}"]`);
+        }
+
+        function updateAnswerListEmptyState(hiddenKeys) {
+          const answerList = refs.preview && refs.preview.querySelector("[data-es-hpr-answer-list]");
+          if (!answerList) return;
+
+          const note = answerList.querySelector("[data-es-hpr-answer-empty]");
+          const sectionEls = Array.from(answerList.querySelectorAll("[data-es-hpr-answer-section]"));
+          let visibleCount = 0;
+
+          sectionEls.forEach((sectionEl) => {
+            const rows = Array.from(sectionEl.querySelectorAll("[data-es-hpr-question-row]"));
+            const shownRows = rows.filter((row) => !row.hidden);
+            visibleCount += shownRows.length;
+            sectionEl.hidden = shownRows.length === 0;
+
+            const count = sectionEl.querySelector("[data-es-hpr-answer-section-count]");
+            if (count) {
+              count.textContent = getSectionQuestionCountLabel(shownRows.length);
+            }
+          });
+
+          if (note) {
+            note.hidden = visibleCount !== 0;
+          }
+        }
+
+        function orderPreviewRows(conditionalState) {
+          const answerList = refs.preview && refs.preview.querySelector("[data-es-hpr-answer-list]");
+          if (!answerList) return;
+
+          const emptyNote = answerList.querySelector("[data-es-hpr-answer-empty]");
+          const appended = new Set();
+          const visibleTargetsByOriginKey =
+            conditionalState && conditionalState.visibleTargetKeysByOriginKey instanceof Map
+              ? conditionalState.visibleTargetKeysByOriginKey
+              : new Map();
+          const originKeyByTargetKey =
+            conditionalState && conditionalState.originKeyByTargetKey instanceof Map
+              ? conditionalState.originKeyByTargetKey
+              : new Map();
+          const hiddenKeys =
+            conditionalState && conditionalState.hiddenKeys instanceof Set
+              ? conditionalState.hiddenKeys
+              : new Set();
+          const entryByKey = new Map();
+
+          getPreviewQuestionEntries().forEach((entry) => {
+            entryByKey.set(getQuestionRowKey(entry.sectionIndex, entry.questionIndex), entry);
+          });
+
+          getPrefillSections().forEach((section, sectionIndex) => {
+            const sectionKey = getSectionGroupKey(sectionIndex);
+            const sectionEl = answerList.querySelector(`[data-es-hpr-answer-section="${sectionKey}"]`);
+            if (sectionEl) {
+              answerList.appendChild(sectionEl);
+            }
+          });
+
+          function appendRowByKey(key) {
+            if (!key || appended.has(key)) return;
+            const row = answerList.querySelector(`[data-es-hpr-question-row="${key}"]`);
+            const entry = entryByKey.get(key);
+            if (!row || !entry) return;
+
+            let containerEntry = entry;
+            const originKey = originKeyByTargetKey.get(key);
+            if (originKey && !hiddenKeys.has(key)) {
+              const originEntry = entryByKey.get(originKey);
+              if (originEntry) {
+                containerEntry = originEntry;
+              }
+            }
+
+            const container = ensureAnswerSection(answerList, containerEntry.section, containerEntry.sectionIndex);
+            if (!container) return;
+
+            container.appendChild(row);
+            appended.add(key);
+          }
+
+          getPreviewQuestionEntries().forEach((entry) => {
+            const key = getQuestionRowKey(entry.sectionIndex, entry.questionIndex);
+            const parentOriginKey = originKeyByTargetKey.get(key);
+            const parentTargets = parentOriginKey
+              ? (visibleTargetsByOriginKey.get(parentOriginKey) || [])
+              : [];
+
+            if (parentOriginKey && parentTargets.includes(key) && !hiddenKeys.has(key)) {
+              return;
+            }
+
+            appendRowByKey(key);
+            const targetKeys = visibleTargetsByOriginKey.get(key) || [];
+            targetKeys.forEach((targetKey) => {
+              if (!hiddenKeys.has(targetKey)) {
+                appendRowByKey(targetKey);
+              }
+            });
+          });
+
+          getPreviewQuestionEntries().forEach((entry) => {
+            appendRowByKey(getQuestionRowKey(entry.sectionIndex, entry.questionIndex));
+          });
+
+          if (emptyNote) {
+            answerList.appendChild(emptyNote);
+          }
+        }
+
+        function hasQuestionAnswer(question) {
+          if (!question || typeof question !== "object") {
+            return false;
+          }
+
+          const type = String(question.type || "").trim().toLowerCase();
+          if (type === "checkboxes" || type === "radiobuttons") {
+            const selectedCount = (Array.isArray(question.answers) ? question.answers : [])
+              .filter((answer) => !!(answer && answer.selected))
+              .length;
+            const hasOtherSelected = !!(question.other && question.other.enabled && question.other.selected);
+            if (hasOtherSelected) {
+              return String(question.other.value || "").trim() !== "";
+            }
+            return selectedCount > 0;
+          }
+
+          return String(question.answer || "").trim() !== "";
+        }
+
+        function validateConsentQuestions() {
+          const consentEntries = getConsentQuestionEntries();
+          if (!consentEntries.length) {
+            return true;
+          }
+
+          clearAllConsentQuestionCardErrors();
+
+          for (const entry of consentEntries) {
+            if (hasQuestionAnswer(entry && entry.question)) {
+              continue;
+            }
+
+            showPreviewStep("consent");
+
+            if (refs.preview) {
+              const key = getQuestionRowKey(entry.sectionIndex, entry.questionIndex);
+              const card = refs.preview.querySelector(`[data-es-hpr-question-row="${key}"]`);
+              showConsentQuestionCardError(card, "Please mark the agree checkbox to proceed.");
+            }
+
+            setStatus("", "info");
+            return false;
+          }
+
+          clearAllConsentQuestionCardErrors();
+          return true;
+        }
+
+        function validateVisiblePreviewQuestions() {
+          if (!refs.preview) return true;
+
+          const conditionalState = getPreviewConditionalState();
+          const hiddenKeys = conditionalState.hiddenKeys;
+          const targetedKeys = conditionalState.targetedKeys;
+          const visibleEntries = getPreviewQuestionEntries().filter((entry) => {
+            const key = getQuestionRowKey(entry.sectionIndex, entry.questionIndex);
+            return !hiddenKeys.has(key);
+          });
+
+          for (const entry of visibleEntries) {
+            const key = getQuestionRowKey(entry.sectionIndex, entry.questionIndex);
+            const question = entry.question || {};
+            const mustAnswer = !!question.required || targetedKeys.has(key);
+            if (!mustAnswer) {
+              continue;
+            }
+
+            if (hasQuestionAnswer(question)) {
+              continue;
+            }
+
+            state.editingQuestionKeys.add(key);
+            replaceQuestionRow(entry.sectionIndex, entry.questionIndex, { syncSummary: false });
+            applyPreviewConditionals();
+
+            const row = refs.preview.querySelector(`[data-es-hpr-question-row="${key}"]`);
+            if (row) {
+              row.scrollIntoView({ behavior: "smooth", block: "center" });
+            }
+
+            const label = safeText(question && question.name || "") || "this question";
+            setStatus(`Please answer: ${label}`, "error");
+            return false;
+          }
+
+          return true;
+        }
+
+        function applyPreviewConditionals() {
+          if (!refs.preview) return;
+
+          const conditionalState = getPreviewConditionalState();
+          const hiddenKeys = conditionalState.hiddenKeys;
+          const rerenderKeys = new Set();
+          const autoOpenKeys = [];
+          const activeElement = document.activeElement;
+          const activeRow = root.contains(activeElement) && activeElement instanceof HTMLElement
+            ? activeElement.closest("[data-es-hpr-question-row]")
+            : null;
+          const activeRowKey = activeRow
+            ? String(activeRow.getAttribute("data-es-hpr-question-row") || "")
+            : "";
+          const activeFocusState = activeRow ? captureQuestionRowFocus(activeRow) : null;
+          const activeWasTextEntry =
+            root.contains(activeElement) && isTextEntryElement(activeElement);
+          let focusWasRestored = false;
+
+          getPreviewQuestionEntries().forEach((entry) => {
+            const key = getQuestionRowKey(entry.sectionIndex, entry.questionIndex);
+            const row = refs.preview.querySelector(`[data-es-hpr-question-row="${key}"]`);
+            const shouldHide = hiddenKeys.has(key);
+            const wasHidden = !!(row && row.hidden);
+            const originKey = conditionalState.originKeyByTargetKey.get(key);
+            const shouldAutoOpen =
+              !shouldHide &&
+              !state.editingQuestionKeys.has(key) &&
+              (
+                wasHidden ||
+                (originKey && state.editingQuestionKeys.has(originKey))
+              );
+
+            if (shouldHide && state.editingQuestionKeys.delete(key)) {
+              rerenderKeys.add(key);
+            }
+
+            if (shouldAutoOpen) {
+              state.editingQuestionKeys.add(key);
+              rerenderKeys.add(key);
+              autoOpenKeys.push(key);
+            }
+
+            if (shouldHide && conditionalState.clearOnHide && clearQuestionValue(entry.question)) {
+              rerenderKeys.add(key);
+            }
+
+            if (row && wasHidden !== shouldHide) {
+              rerenderKeys.add(key);
+            }
+          });
+
+          rerenderKeys.forEach((key) => {
+            const parts = key.split(":");
+            const sectionIndex = Number(parts[0]);
+            const questionIndex = Number(parts[1]);
+            if (Number.isFinite(sectionIndex) && Number.isFinite(questionIndex)) {
+              focusWasRestored =
+                replaceQuestionRow(sectionIndex, questionIndex, {
+                  syncSummary: false,
+                  preserveFocus: !hiddenKeys.has(key),
+                }) ||
+                focusWasRestored;
+            }
+          });
+
+          getPreviewQuestionEntries().forEach((entry) => {
+            const key = getQuestionRowKey(entry.sectionIndex, entry.questionIndex);
+            const row = refs.preview.querySelector(`[data-es-hpr-question-row="${key}"]`);
+            setQuestionRowHiddenState(row, hiddenKeys.has(key));
+          });
+
+          orderPreviewRows(conditionalState);
+          updateQuestionSummaryHelper(hiddenKeys);
+          updateAnswerListEmptyState(hiddenKeys);
+          setBusy(state.busy);
+
+          if (
+            activeFocusState &&
+            activeRowKey &&
+            !hiddenKeys.has(activeRowKey)
+          ) {
+            const row = refs.preview.querySelector(
+              `[data-es-hpr-question-row="${activeRowKey}"]`
+            );
+            if (row) {
+              focusWasRestored = focusQuestionRowControl(row, activeFocusState) || focusWasRestored;
+            }
+          }
+
+          if (autoOpenKeys.length > 0 && !activeWasTextEntry && !focusWasRestored) {
+            const firstAutoOpenKey = autoOpenKeys[0];
+            window.requestAnimationFrame(() => {
+              if (!refs.preview) return;
+
+              const row = refs.preview.querySelector(
+                `[data-es-hpr-question-row="${firstAutoOpenKey}"]`
+              );
+              if (row) {
+                focusFirstQuestionRowControl(row);
+              }
+            });
+          }
+        }
+
+        function createOptionButton(label, kind, selected, onClick) {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "es-cardOpt";
+          button.classList.toggle("is-selected", !!selected);
+          button.setAttribute(kind === "checkbox" ? "aria-checked" : "aria-pressed", String(!!selected));
+          button.setAttribute("data-es-hpr-option-kind", String(kind || ""));
+          button.setAttribute("data-es-hpr-option-value", String(label || ""));
+
+          const iconWrap = document.createElement("div");
+          iconWrap.className = "es-optIc";
+          iconWrap.setAttribute("aria-hidden", "true");
+
+          const icon = document.createElement("i");
+          icon.className = `fa-solid ${iconFor(label, kind)}`;
+          iconWrap.appendChild(icon);
+
+          const textWrap = document.createElement("div");
+          textWrap.className = "es-optText";
+
+          const textLabel = document.createElement("div");
+          textLabel.className = "es-optLabel";
+          textLabel.textContent = String(label || "");
+          textWrap.appendChild(textLabel);
+
+          button.appendChild(iconWrap);
+          button.appendChild(textWrap);
+          button.addEventListener("click", onClick);
+          return button;
+        }
+
+        function renderRetrievedOtherInput(question, sectionIndex, questionIndex) {
+          if (!question || !question.other || !question.other.enabled || !question.other.selected) {
+            return null;
+          }
+
+          const wrap = document.createElement("div");
+          wrap.className = "es-field es-otherInputWrap";
+
+          const input = document.createElement("input");
+          input.type = "text";
+          input.className = "es-textInput";
+          input.setAttribute("data-es-hpr-question-other-input", "");
+          input.placeholder = "Please specify";
+          input.value = String(question.other.value || "");
+
+          input.addEventListener("input", () => {
+            if (!question.other || typeof question.other !== "object") {
+              question.other = { enabled: true, selected: true, value: "" };
+            }
+            question.other.value = input.value;
+
+            const row = refs.preview.querySelector(
+              `[data-es-hpr-question-row="${getQuestionRowKey(sectionIndex, questionIndex)}"]`
+            );
+            updateQuestionRowDisplay(row, question);
+            applyPreviewConditionals();
+          });
+
+          wrap.appendChild(input);
+          return wrap;
+        }
+
+        function renderRetrievedRadioCards(question, sectionIndex, questionIndex) {
+          const wrap = document.createElement("div");
+          wrap.className = "es-options es-grid2";
+
+          (Array.isArray(question && question.answers) ? question.answers : []).forEach((answer, index) => {
+            const label = safeText(answer && answer.value || "");
+            if (!label) return;
+
+            wrap.appendChild(createOptionButton(label, "radio", !!(answer && answer.selected), () => {
+              (question.answers || []).forEach((item, itemIndex) => {
+                item.selected = itemIndex === index;
+              });
+
+              if (question.other && question.other.enabled) {
+                question.other.selected = false;
+                question.other.value = "";
+              }
+
+              replaceQuestionRow(sectionIndex, questionIndex);
+              applyPreviewConditionals();
+            }));
+          });
+
+          if (question && question.other && question.other.enabled) {
+            wrap.appendChild(createOptionButton("Other", "radio", !!question.other.selected, () => {
+              (question.answers || []).forEach((item) => {
+                item.selected = false;
+              });
+
+              if (!question.other || typeof question.other !== "object") {
+                question.other = { enabled: true, selected: true, value: "" };
+              } else {
+                question.other.enabled = true;
+                question.other.selected = true;
+              }
+
+              replaceQuestionRow(sectionIndex, questionIndex);
+              applyPreviewConditionals();
+            }));
+          }
+
+          const otherInput = renderRetrievedOtherInput(question, sectionIndex, questionIndex);
+          if (otherInput) {
+            wrap.appendChild(otherInput);
+          }
+
+          if (!wrap.children.length) {
+            const empty = document.createElement("div");
+            empty.className = "es-hpr-empty";
+            empty.textContent = "No options were returned for this question.";
+            return empty;
+          }
+
+          return wrap;
+        }
+
+        function renderRetrievedCheckboxCards(question, sectionIndex, questionIndex) {
+          const wrap = document.createElement("div");
+          wrap.className = "es-options";
+
+          (Array.isArray(question && question.answers) ? question.answers : []).forEach((answer, index) => {
+            const label = safeText(answer && answer.value || "");
+            if (!label) return;
+
+            wrap.appendChild(createOptionButton(label, "checkbox", !!(answer && answer.selected), () => {
+              question.answers[index].selected = !question.answers[index].selected;
+              replaceQuestionRow(sectionIndex, questionIndex);
+              applyPreviewConditionals();
+            }));
+          });
+
+          if (question && question.other && question.other.enabled) {
+            wrap.appendChild(createOptionButton("Other", "checkbox", !!question.other.selected, () => {
+              if (!question.other || typeof question.other !== "object") {
+                question.other = { enabled: true, selected: true, value: "" };
+              } else {
+                question.other.enabled = true;
+                question.other.selected = !question.other.selected;
+                if (!question.other.selected) {
+                  question.other.value = "";
+                }
+              }
+
+              replaceQuestionRow(sectionIndex, questionIndex);
+              applyPreviewConditionals();
+            }));
+          }
+
+          const otherInput = renderRetrievedOtherInput(question, sectionIndex, questionIndex);
+          if (otherInput) {
+            wrap.appendChild(otherInput);
+          }
+
+          if (!wrap.children.length) {
+            const empty = document.createElement("div");
+            empty.className = "es-hpr-empty";
+            empty.textContent = "No options were returned for this question.";
+            return empty;
+          }
+
+          return wrap;
+        }
+
+        function renderRetrievedTextField(question, sectionIndex, questionIndex) {
+          const wrap = document.createElement("div");
+          wrap.className = "es-field";
+
+          const input = document.createElement("input");
+          input.type = "text";
+          input.className = "es-textInput";
+          input.setAttribute("data-es-hpr-question-text-input", "");
+          input.value = String(question && question.answer || "");
+
+          input.addEventListener("input", () => {
+            question.answer = input.value;
+            const row = refs.preview.querySelector(
+              `[data-es-hpr-question-row="${getQuestionRowKey(sectionIndex, questionIndex)}"]`
+            );
+            updateQuestionRowDisplay(row, question);
+            applyPreviewConditionals();
+          });
+
+          wrap.appendChild(input);
+          return wrap;
+        }
+
+        function renderRetrievedTextarea(question, sectionIndex, questionIndex) {
+          const wrap = document.createElement("div");
+          wrap.className = "es-field";
+
+          const textarea = document.createElement("textarea");
+          textarea.className = "es-textarea";
+          textarea.setAttribute("data-es-hpr-question-textarea", "");
+          textarea.value = String(question && question.answer || "");
+
+          textarea.addEventListener("input", () => {
+            question.answer = textarea.value;
+            const row = refs.preview.querySelector(
+              `[data-es-hpr-question-row="${getQuestionRowKey(sectionIndex, questionIndex)}"]`
+            );
+            updateQuestionRowDisplay(row, question);
+            applyPreviewConditionals();
+          });
+
+          wrap.appendChild(textarea);
+          return wrap;
+        }
+
+        function createQuestionEditor(question, sectionIndex, questionIndex) {
+          const panel = document.createElement("div");
+          panel.className = "es-hpr-edit-panel";
+
+          const type = String(question && question.type || "").trim().toLowerCase();
+          if (type === "radiobuttons") {
+            panel.appendChild(renderRetrievedRadioCards(question, sectionIndex, questionIndex));
+          } else if (type === "checkboxes") {
+            panel.appendChild(renderRetrievedCheckboxCards(question, sectionIndex, questionIndex));
+          } else if (type === "paragraph" || type === "textarea") {
+            panel.appendChild(renderRetrievedTextarea(question, sectionIndex, questionIndex));
+          } else {
+            panel.appendChild(renderRetrievedTextField(question, sectionIndex, questionIndex));
+          }
+
+          return panel;
+        }
+
+        function createQuestionRow(entry) {
+          const section = entry && entry.section || {};
+          const question = entry && entry.question || {};
+          const sectionIndex = Number(entry && entry.sectionIndex);
+          const questionIndex = Number(entry && entry.questionIndex);
+          const key = getQuestionRowKey(sectionIndex, questionIndex);
+          const isConsentQuestion = isPatientConsentQuestion(question);
+          const isEditing = state.editingQuestionKeys.has(key) || (isConsentQuestion && !hasQuestionAnswer(question));
+
+          const row = document.createElement("div");
+          row.className = "es-hpr-row-item es-hpr-row-item--question";
+          row.setAttribute("data-es-hpr-question-row", key);
+          row.setAttribute("data-es-hpr-section-index", String(sectionIndex));
+          row.setAttribute("data-es-hpr-question-index", String(questionIndex));
+          row.setAttribute("data-es-hpr-question-title", safeText(question && question.name || ""));
+          row.setAttribute("data-es-hpr-section-title", safeText(section && section.name || ""));
+          row.setAttribute("data-es-hpr-conditional-state", "shown");
+
+          const head = document.createElement("div");
+          head.className = "es-hpr-row-head";
+
+          const headText = document.createElement("div");
+          headText.className = "es-hpr-row-head-text";
+
+          const name = document.createElement("span");
+          name.className = "es-hpr-question-name";
+          name.textContent = safeText(question && question.name || "") || "Untitled question";
+
+          const editBtn = document.createElement("button");
+          editBtn.type = "button";
+          editBtn.className = "es-hpr-edit-toggle";
+          editBtn.setAttribute("data-es-hpr-question-edit-toggle", "");
+          editBtn.setAttribute("aria-label", isEditing ? "Save answer" : "Edit answer");
+
+          const editIcon = document.createElement("i");
+          editIcon.className = `fa-solid ${isEditing ? "fa-floppy-disk" : "fa-pen-to-square"} es-hpr-edit-toggle-icon`;
+          editIcon.setAttribute("aria-hidden", "true");
+
+          const editText = document.createElement("span");
+          editText.textContent = isEditing ? "Save" : "Edit";
+
+          editBtn.appendChild(editIcon);
+          editBtn.appendChild(editText);
+          editBtn.addEventListener("click", () => {
+            if (state.editingQuestionKeys.has(key)) {
+              state.editingQuestionKeys.delete(key);
+            } else {
+              state.editingQuestionKeys.add(key);
+            }
+            replaceQuestionRow(sectionIndex, questionIndex);
+            applyPreviewConditionals();
+          });
+
+          headText.appendChild(name);
+          head.appendChild(headText);
+          head.appendChild(editBtn);
+
+          const value = document.createElement("div");
+          value.className = "es-hpr-row-value";
+
+          const display = document.createElement("span");
+          display.className = "es-hpr-question-display";
+          display.setAttribute("data-es-hpr-question-display", "");
+
+          value.appendChild(display);
+
+          row.appendChild(head);
+          row.appendChild(value);
+          updateQuestionRowDisplay(row, question);
+
+          if (isEditing) {
+            row.appendChild(createQuestionEditor(question, sectionIndex, questionIndex));
+          }
+
+          return row;
+        }
+
+        function syncConsentQuestionCardState(card, question) {
+          if (!card) return;
+
+          card.classList.toggle("is-complete", hasQuestionAnswer(question));
+
+          card.querySelectorAll("[data-es-hpr-consent-option]").forEach((option) => {
+            const input = option.querySelector("[data-es-hpr-consent-input]");
+            option.classList.toggle("is-selected", !!(input && input.checked));
+          });
+
+          if (hasQuestionAnswer(question)) {
+            clearConsentQuestionCardError(card);
+          }
+        }
+
+        function clearConsentQuestionCardError(card) {
+          if (!card) return;
+
+          card.classList.remove("has-consent-error");
+
+          const error = card.querySelector("[data-es-hpr-consent-error]");
+          if (!error) return;
+
+          error.hidden = true;
+          error.textContent = "";
+        }
+
+        function showConsentQuestionCardError(card, message) {
+          if (!card) return;
+
+          card.classList.add("has-consent-error");
+
+          const error = card.querySelector("[data-es-hpr-consent-error]");
+          if (!error) return;
+
+          error.hidden = false;
+          error.textContent = String(message || "");
+        }
+
+        function clearAllConsentQuestionCardErrors() {
+          if (!refs.preview) return;
+
+          refs.preview.querySelectorAll("[data-es-hpr-consent-card]").forEach((card) => {
+            clearConsentQuestionCardError(card);
+          });
+        }
+
+        function createConsentQuestionCard(entry) {
+          const section = entry && entry.section || {};
+          const question = entry && entry.question || {};
+          const sectionIndex = Number(entry && entry.sectionIndex);
+          const questionIndex = Number(entry && entry.questionIndex);
+          const key = getQuestionRowKey(sectionIndex, questionIndex);
+          const type = String(question && question.type || "").trim().toLowerCase();
+          const isRadio = type === "radiobuttons";
+          const answers = Array.isArray(question && question.answers) ? question.answers : [];
+          const questionTitle = safeText(question && question.name || "") || "Patient consent";
+          const consentBody = String(section && section.description || "").trim();
+          const consentText = consentBody && normalizeText(consentBody) !== normalizeText(questionTitle)
+            ? consentBody
+            : "";
+
+          const card = document.createElement("div");
+          card.className = "es-hpr-row-item es-hpr-row-item--question es-hpr-row-item--consent";
+          card.setAttribute("data-es-hpr-question-row", key);
+          card.setAttribute("data-es-hpr-section-index", String(sectionIndex));
+          card.setAttribute("data-es-hpr-question-index", String(questionIndex));
+          card.setAttribute("data-es-hpr-question-title", safeText(question && question.name || ""));
+          card.setAttribute("data-es-hpr-section-title", safeText(section && section.name || ""));
+          card.setAttribute("data-es-hpr-consent-card", "");
+
+          const kicker = document.createElement("div");
+          kicker.className = "es-hpr-consent-kicker";
+          kicker.textContent = safeText(section && section.name || "") || "Patient consent";
+
+          const title = document.createElement("p");
+          title.className = "es-hpr-consent-title";
+          title.textContent = questionTitle;
+
+          let text = null;
+          if (consentText) {
+            text = document.createElement("div");
+            text.className = "es-hpr-consent-copy";
+            text.innerHTML = consentText;
+          }
+
+          const options = document.createElement("div");
+          options.className = "es-hpr-consent-options";
+
+          answers.forEach((answer, index) => {
+            const labelText = safeText(answer && answer.value || "");
+            if (!labelText) return;
+
+            const option = document.createElement("label");
+            option.className = "es-hpr-consent-option";
+            option.setAttribute("data-es-hpr-consent-option", "");
+
+            const input = document.createElement("input");
+            input.type = isRadio ? "radio" : "checkbox";
+            input.name = `es-hpr-consent-${sectionIndex}-${questionIndex}`;
+            input.setAttribute("data-es-hpr-consent-input", "");
+            input.checked = !!(answer && answer.selected);
+
+            input.addEventListener("change", () => {
+              if (isRadio) {
+                (Array.isArray(question.answers) ? question.answers : []).forEach((item, itemIndex) => {
+                  item.selected = itemIndex === index && input.checked;
+                });
+              } else if (question.answers && question.answers[index]) {
+                question.answers[index].selected = input.checked;
+              }
+
+              syncConsentQuestionCardState(card, question);
+            });
+
+            const label = document.createElement("span");
+            label.className = "es-hpr-consent-option-text";
+            label.textContent = labelText;
+
+            option.appendChild(input);
+            option.appendChild(label);
+            options.appendChild(option);
+          });
+
+          if (!options.children.length) {
+            const empty = document.createElement("div");
+            empty.className = "es-hpr-empty";
+            empty.textContent = "No consent options were returned for this question.";
+            options.appendChild(empty);
+          }
+
+          card.appendChild(kicker);
+          card.appendChild(title);
+          if (text) {
+            card.appendChild(text);
+          }
+          card.appendChild(options);
+
+          const error = document.createElement("div");
+          error.className = "es-hpr-consent-error";
+          error.setAttribute("data-es-hpr-consent-error", "");
+          error.setAttribute("role", "alert");
+          error.setAttribute("aria-live", "polite");
+          error.hidden = true;
+          card.appendChild(error);
+
+          syncConsentQuestionCardState(card, question);
+
+          return card;
+        }
+
+        function replaceQuestionRow(sectionIndex, questionIndex, options = {}) {
+          const key = getQuestionRowKey(sectionIndex, questionIndex);
+          const currentRow = refs.preview.querySelector(`[data-es-hpr-question-row="${key}"]`);
+          const section = getPrefillSections()[sectionIndex];
+          const question = section && Array.isArray(section.questions)
+            ? section.questions[questionIndex]
+            : null;
+          const canPreserveFocus = options.preserveFocus !== false;
+          const focusState = canPreserveFocus && currentRow ? captureQuestionRowFocus(currentRow) : null;
+
+          if (!question) {
+            if (options.syncSummary !== false) {
+              updateQuestionSummaryHelper();
+            }
+            return;
+          }
+
+          const nextRow = createQuestionRow({
+            section,
+            question,
+            sectionIndex,
+            questionIndex,
+          });
+
+          let restoredFocus = false;
+          if (currentRow) {
+            currentRow.replaceWith(nextRow);
+            if (focusState) {
+              restoredFocus = focusQuestionRowControl(nextRow, focusState);
+            }
+          }
+
+          if (options.syncSummary !== false) {
+            updateQuestionSummaryHelper();
+          }
+
+          return restoredFocus;
+        }
+
+        function formatDateTime(value) {
+          const raw = String(value || "").trim();
+          if (!raw) return "";
+
+          const parsed = new Date(raw);
+          if (Number.isNaN(parsed.getTime())) {
+            return raw;
+          }
+
+          try {
+            return new Intl.DateTimeFormat(undefined, {
+              weekday: "short",
+              day: "numeric",
+              month: "short",
+              year: "numeric",
+              hour: "numeric",
+              minute: "2-digit",
+            }).format(parsed);
+          } catch (_) {
+            return parsed.toLocaleString();
+          }
+        }
+
+        function formatDate(value) {
+          const raw = String(value || "").trim();
+          if (!raw) return "";
+
+          // Always dd/mm/yyyy, whatever language the browser uses.
+          const ymd = raw.match(/^(\d{4})-(\d{2})-(\d{2})/);
+          return ymd ? `${ymd[3]}/${ymd[2]}/${ymd[1]}` : raw;
+        }
+
+        // Adds the slashes while typing. Also accepts 9/3/2012 and autofilled 2012-03-09.
+        function formatBirthDateInput(value) {
+          const text = formatDate(value)
+            .replace(/[^\d/]/g, "")
+            .replace(/^(\d)\//, (_, day) => `0${day}/`)
+            .replace(/^(\d{2}\/)(\d)\//, (_, day, month) => `${day}0${month}/`);
+          const digits = text.replace(/\//g, "").slice(0, 8);
+          return [digits.slice(0, 2), digits.slice(2, 4), digits.slice(4)].filter(Boolean).join("/");
+        }
+
+        // Returns yyyy-mm-dd for the API, or "" when the date is not real or is in the future.
+        function parseBirthDate(value) {
+          const parts = formatBirthDateInput(value).match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+          if (!parts) return "";
+          const ymd = `${parts[3]}-${parts[2]}-${parts[1]}`;
+          const date = new Date(`${ymd}T00:00:00Z`);
+          const isReal = !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === ymd;
+          return isReal && Number(parts[3]) >= 1900 && date.getTime() <= Date.now() ? ymd : "";
+        }
+
+        function formatAddress(patient) {
+          const addressParts = [
+            String(patient && patient.address_1 || "").trim(),
+            String(patient && patient.address_2 || "").trim(),
+            [
+              String(patient && patient.city || "").trim(),
+              String(patient && patient.state || "").trim(),
+              String(patient && patient.post_code || "").trim(),
+            ]
+              .filter(Boolean)
+              .join(" "),
+            String(patient && patient.country || "").trim(),
+          ].filter(Boolean);
+
+          return addressParts.join(", ");
+        }
+
+        function formatPhoneDisplay(value) {
+          const raw = String(value || "").trim();
+          if (!raw) return "";
+
+          const digits = raw.replace(/\D+/g, "");
+          if (digits.length === 10) {
+            return `${digits.slice(0, 4)} ${digits.slice(4, 7)} ${digits.slice(7)}`;
+          }
+
+          return raw;
+        }
+
+        function getMaskedMedicareLastFour(value) {
+          const digits = String(value || "").replace(/\D+/g, "");
+          if (!digits) return "";
+          return digits.slice(-4);
+        }
+
+        function getRetrievedPatient() {
+          const data = state.selectedData && typeof state.selectedData === "object" ? state.selectedData : null;
+          if (!data) return {};
+
+          if (!data.prefill || typeof data.prefill !== "object") {
+            data.prefill = {};
+          }
+
+          if (!data.prefill.patient || typeof data.prefill.patient !== "object") {
+            data.prefill.patient = {};
+          }
+
+          return data.prefill.patient;
+        }
+
+        function normalizeRetrievedPatientField(key, value) {
+          const text = String(value || "").trim();
+
+          if (key === "phone") {
+            return text.replace(/\D+/g, "").slice(0, 10);
+          }
+
+          if (key === "post_code") {
+            const digits = text.replace(/\D+/g, "").slice(0, 4);
+            return digits || text;
+          }
+
+          return text;
+        }
+
+        function patchRetrievedPatient(patch) {
+          const patient = getRetrievedPatient();
+          const updates = {};
+
+          Object.entries(patch || {}).forEach(([key, value]) => {
+            if (!key) return;
+            const normalized = normalizeRetrievedPatientField(key, value);
+            patient[key] = normalized;
+            updates[key] = normalized;
+          });
+
+          const bridge = getBridge();
+          if (bridge && typeof bridge.setPatientAnswers === "function" && Object.keys(updates).length) {
+            try {
+              bridge.setPatientAnswers(updates, { sync: true });
+            } catch (error) {
+              console.error("[ES Headless Retrieve] Failed to sync patient edits.", error);
+            }
+          }
+
+          return updates;
+        }
+
+        function getRetrievedPatientContactEditTarget(value) {
+          const target = String(value || "").trim().toLowerCase();
+          return target === "address" ? "address" : "phone";
+        }
+
+        function focusRetrievedPatientContactInput(targetKey) {
+          if (!refs.preview) return false;
+
+          const selector = getRetrievedPatientContactEditTarget(targetKey) === "address"
+            ? '[data-es-hpr-patient-input="address_1"]'
+            : '[data-es-hpr-patient-input="phone"]';
+          const target = refs.preview.querySelector(selector);
+
+          if (!target || typeof target.focus !== "function") {
+            return false;
+          }
+
+          try {
+            target.focus({ preventScroll: true });
+          } catch (_) {
+            target.focus();
+          }
+
+          return true;
+        }
+
+        function openRetrievedPatientContactEditor(targetKey, options = {}) {
+          state.contactDetailsEditing = true;
+          state.contactDetailsEditTarget = getRetrievedPatientContactEditTarget(targetKey);
+          renderPreview();
+
+          if (options.focus !== false) {
+            window.requestAnimationFrame(() => {
+              focusRetrievedPatientContactInput(state.contactDetailsEditTarget);
+            });
+          }
+        }
+
+        function closeRetrievedPatientContactEditor(options = {}) {
+          const previousTarget = getRetrievedPatientContactEditTarget(state.contactDetailsEditTarget);
+          state.contactDetailsEditing = false;
+          state.contactDetailsEditTarget = "";
+          renderPreview();
+
+          if (options.focus !== false) {
+            window.requestAnimationFrame(() => {
+              const selector = previousTarget
+                ? `[data-es-hpr-contact-edit-toggle="${previousTarget}"]`
+                : "[data-es-hpr-contact-edit-toggle]";
+              const target = refs.preview && refs.preview.querySelector(selector);
+
+              if (target && typeof target.focus === "function") {
+                try {
+                  target.focus({ preventScroll: true });
+                } catch (_) {
+                  target.focus();
+                }
+              }
+            });
+          }
+        }
+
+        function toggleRetrievedPatientContactEditor(targetKey) {
+          const normalizedTarget = getRetrievedPatientContactEditTarget(targetKey);
+          if (state.contactDetailsEditing && state.contactDetailsEditTarget === normalizedTarget) {
+            closeRetrievedPatientContactEditor();
+            return;
+          }
+
+          openRetrievedPatientContactEditor(normalizedTarget);
+        }
+
+        function syncRetrievedPatientContactDisplay(scope) {
+          if (!scope) return;
+
+          const patient = getRetrievedPatient();
+          const isEditing = !!state.contactDetailsEditing;
+          const activeTarget = isEditing ? getRetrievedPatientContactEditTarget(state.contactDetailsEditTarget) : "";
+          const phoneValue = formatPhoneDisplay(patient.phone);
+          const addressValue = formatAddress(patient);
+          const displayEntries = [
+            {
+              key: "phone",
+              value: phoneValue,
+            },
+            {
+              key: "address",
+              value: addressValue,
+            },
+          ];
+
+          displayEntries.forEach((entry) => {
+            const valueEl = scope.querySelector(`[data-es-hpr-contact-display="${entry.key}-value"]`);
+            const emptyEl = scope.querySelector(`[data-es-hpr-contact-display="${entry.key}-empty"]`);
+            const hasValue = !!String(entry.value || "").trim();
+
+            if (valueEl) {
+              valueEl.textContent = hasValue ? entry.value : "";
+              valueEl.hidden = !hasValue;
+            }
+
+            if (emptyEl) {
+              emptyEl.hidden = hasValue;
+            }
+          });
+
+          const editor = scope.querySelector("[data-es-hpr-contact-editor]");
+          if (editor) {
+            editor.hidden = !isEditing;
+          }
+
+          const editorTitle = scope.querySelector("[data-es-hpr-contact-editor-title]");
+          if (editorTitle) {
+            editorTitle.textContent = activeTarget === "address"
+              ? "Update address details"
+              : "Update phone number";
+          }
+
+          const editorCopy = scope.querySelector("[data-es-hpr-contact-editor-copy]");
+          if (editorCopy) {
+            editorCopy.textContent = activeTarget === "address"
+              ? "Make any changes to your address here, then save your changes to continue reviewing your details."
+              : "Make any changes to your phone number here, then save your changes to continue reviewing your details.";
+          }
+
+          scope.querySelectorAll("[data-es-hpr-contact-edit-toggle]").forEach((button) => {
+            const targetKey = getRetrievedPatientContactEditTarget(button.getAttribute("data-es-hpr-contact-edit-toggle"));
+            const isActive = isEditing && targetKey === activeTarget;
+            button.setAttribute("aria-expanded", isActive ? "true" : "false");
+            button.setAttribute("aria-controls", "es-hpr-contact-editor");
+            button.setAttribute(
+              "aria-label",
+              isActive
+                ? `Save ${targetKey === "address" ? "address details" : "phone details"}`
+                : `Edit ${targetKey === "address" ? "address details" : "phone details"}`
+            );
+
+            const icon = button.querySelector("[data-es-hpr-contact-edit-icon]");
+            if (icon) {
+              icon.className = `fa-solid ${isActive ? "fa-floppy-disk" : "fa-pen-to-square"}`;
+            }
+
+            const text = button.querySelector("[data-es-hpr-contact-edit-text]");
+            if (text) {
+              text.textContent = isActive ? "Save" : "Edit";
+            }
+
+            const row = button.closest("[data-es-hpr-contact-row]");
+            if (row) {
+              row.classList.toggle("is-editing", isActive);
+            }
+          });
+        }
+
+        function bindRetrievedPatientInputs(scope) {
+          if (!scope) return;
+
+          scope.querySelectorAll("[data-es-hpr-patient-input]").forEach((input) => {
+            const key = String(input.getAttribute("data-es-hpr-patient-input") || "").trim();
+            if (!key) return;
+
+            input.addEventListener("input", () => {
+              const patch = {};
+              patch[key] = input.value;
+              patchRetrievedPatient(patch);
+              syncRetrievedPatientContactDisplay(scope);
+            });
+          });
+        }
+
+        function bindRetrievedPatientContactActions(scope) {
+          if (!scope) return;
+
+          scope.querySelectorAll("[data-es-hpr-contact-edit-toggle]").forEach((button) => {
+            const targetKey = getRetrievedPatientContactEditTarget(button.getAttribute("data-es-hpr-contact-edit-toggle"));
+            button.addEventListener("click", () => {
+              toggleRetrievedPatientContactEditor(targetKey);
+            });
+          });
+
+          const closeButton = scope.querySelector("[data-es-hpr-contact-close]");
+          if (closeButton) {
+            closeButton.addEventListener("click", () => {
+              closeRetrievedPatientContactEditor();
+            });
+          }
+        }
+
+        function renderRetrievedPatientContactEditor(patient) {
+          const phone = String(patient && patient.phone || "").trim();
+          const address = formatAddress(patient);
+          const hasPhone = !!formatPhoneDisplay(phone);
+          const hasAddress = !!String(address || "").trim();
+          const phoneDisplay = escapeHtml(formatPhoneDisplay(phone));
+          const addressDisplay = escapeHtml(address);
+          const phoneEmpty = "No phone number saved";
+          const addressEmpty = "No address saved";
+          const address1 = escapeHtml(patient && patient.address_1 || "");
+          const address2 = escapeHtml(patient && patient.address_2 || "");
+          const city = escapeHtml(patient && patient.city || "");
+          const stateValue = escapeHtml(patient && patient.state || "");
+          const postCode = escapeHtml(patient && patient.post_code || "");
+          const country = escapeHtml(patient && patient.country || "");
+          const isEditing = !!state.contactDetailsEditing;
+          const activeTarget = getRetrievedPatientContactEditTarget(state.contactDetailsEditTarget);
+          const isPhoneEditing = isEditing && activeTarget === "phone";
+          const isAddressEditing = isEditing && activeTarget === "address";
+          const editorTitle = isAddressEditing
+            ? "Update address details"
+            : "Update phone number";
+          const editorCopy = isAddressEditing
+            ? "Make any changes to your address here, then save your changes to continue reviewing your details."
+            : "Make any changes to your phone number here, then save your changes to continue reviewing your details.";
+
+          return `
+            <div class="es-hpr-profile-contact">
+              <div class="es-hpr-profile-contact-head">
+                <div class="es-hpr-profile-contact-intro">
+                  <p class="es-hpr-profile-kicker">Contact details</p>
+                </div>
+              </div>
+
+              <div class="es-hpr-profile-contact-grid">
+                <div class="es-hpr-profile-item${isPhoneEditing ? " is-editing" : ""}" data-es-hpr-contact-row="phone">
+                  <div class="es-hpr-profile-contact-item-head">
+                    <div class="es-hpr-profile-label">Phone</div>
+                  <button
+                      type="button"
+                      class="es-hpr-edit-toggle"
+                      data-es-hpr-contact-edit-toggle="phone"
+                      aria-expanded="${isPhoneEditing ? "true" : "false"}"
+                      aria-controls="es-hpr-contact-editor"
+                      aria-label="${isPhoneEditing ? "Save phone details" : "Edit phone details"}"
+                    >
+                      <span class="es-hpr-edit-toggle-icon" aria-hidden="true"><i class="fa-solid ${isPhoneEditing ? "fa-floppy-disk" : "fa-pen-to-square"}" data-es-hpr-contact-edit-icon aria-hidden="true"></i></span>
+                      <span data-es-hpr-contact-edit-text>${isPhoneEditing ? "Save" : "Edit"}</span>
+                    </button>
+                  </div>
+                  <div class="es-hpr-profile-value">
+                    <span data-es-hpr-contact-display="phone-value"${hasPhone ? "" : " hidden"}>${hasPhone ? phoneDisplay : ""}</span>
+                    <span class="es-hpr-row-placeholder" data-es-hpr-contact-display="phone-empty"${hasPhone ? " hidden" : ""}>${phoneEmpty}</span>
+                  </div>
+                </div>
+
+                <div class="es-hpr-profile-item es-hpr-profile-item--wide${isAddressEditing ? " is-editing" : ""}" data-es-hpr-contact-row="address">
+                  <div class="es-hpr-profile-contact-item-head">
+                    <div class="es-hpr-profile-label">Address</div>
+                    <button
+                      type="button"
+                      class="es-hpr-edit-toggle"
+                      data-es-hpr-contact-edit-toggle="address"
+                      aria-expanded="${isAddressEditing ? "true" : "false"}"
+                      aria-controls="es-hpr-contact-editor"
+                      aria-label="${isAddressEditing ? "Save address details" : "Edit address details"}"
+                    >
+                      <span class="es-hpr-edit-toggle-icon" aria-hidden="true"><i class="fa-solid ${isAddressEditing ? "fa-floppy-disk" : "fa-pen-to-square"}" data-es-hpr-contact-edit-icon aria-hidden="true"></i></span>
+                      <span data-es-hpr-contact-edit-text>${isAddressEditing ? "Save" : "Edit"}</span>
+                    </button>
+                  </div>
+                  <div class="es-hpr-profile-value">
+                    <span data-es-hpr-contact-display="address-value"${hasAddress ? "" : " hidden"}>${hasAddress ? addressDisplay : ""}</span>
+                    <span class="es-hpr-row-placeholder" data-es-hpr-contact-display="address-empty"${hasAddress ? " hidden" : ""}>${addressEmpty}</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="es-hpr-edit-panel es-hpr-profile-contact-editor" id="es-hpr-contact-editor" data-es-hpr-contact-editor${isEditing ? "" : " hidden"}>
+                <div class="es-hpr-profile-contact-editor-head">
+                  <div>
+                    <h5 class="es-hpr-block-title" data-es-hpr-contact-editor-title>${escapeHtml(editorTitle)}</h5>
+                    <p class="es-hpr-block-helper" data-es-hpr-contact-editor-copy>${escapeHtml(editorCopy)}</p>
+                  </div>
+                  <button type="button" class="es-hpr-edit-toggle" data-es-hpr-contact-close aria-label="Save contact details">
+                    <span class="es-hpr-edit-toggle-icon"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i></span>
+                    <span>Save</span>
+                  </button>
+                </div>
+                <div class="es-options es-grid2">
+                  <label class="es-field es-hpr-profile-contact-field">
+                    <span class="es-hpr-profile-contact-label">Phone</span>
+                    <input
+                      type="tel"
+                      class="es-textInput"
+                      data-es-hpr-patient-input="phone"
+                      autocomplete="tel"
+                      inputmode="tel"
+                      placeholder="0412 345 678"
+                      value="${escapeHtml(phone)}"
+                    />
+                  </label>
+
+                  <label class="es-field es-hpr-profile-contact-field es-hpr-profile-contact-field--wide">
+                    <span class="es-hpr-profile-contact-label">Address line 1</span>
+                    <input
+                      type="text"
+                      class="es-textInput"
+                      data-es-hpr-patient-input="address_1"
+                      autocomplete="address-line1"
+                      value="${address1}"
+                    />
+                  </label>
+
+                  <label class="es-field es-hpr-profile-contact-field es-hpr-profile-contact-field--wide">
+                    <span class="es-hpr-profile-contact-label">Address line 2</span>
+                    <input
+                      type="text"
+                      class="es-textInput"
+                      data-es-hpr-patient-input="address_2"
+                      autocomplete="address-line2"
+                      value="${address2}"
+                    />
+                  </label>
+
+                  <label class="es-field es-hpr-profile-contact-field">
+                    <span class="es-hpr-profile-contact-label">City</span>
+                    <input
+                      type="text"
+                      class="es-textInput"
+                      data-es-hpr-patient-input="city"
+                      autocomplete="address-level2"
+                      value="${city}"
+                    />
+                  </label>
+
+                  <label class="es-field es-hpr-profile-contact-field">
+                    <span class="es-hpr-profile-contact-label">State</span>
+                    <input
+                      type="text"
+                      class="es-textInput"
+                      data-es-hpr-patient-input="state"
+                      autocomplete="address-level1"
+                      value="${stateValue}"
+                    />
+                  </label>
+
+                  <label class="es-field es-hpr-profile-contact-field">
+                    <span class="es-hpr-profile-contact-label">Post code</span>
+                    <input
+                      type="text"
+                      class="es-textInput"
+                      data-es-hpr-patient-input="post_code"
+                      autocomplete="postal-code"
+                      inputmode="numeric"
+                      value="${postCode}"
+                    />
+                  </label>
+
+                  <label class="es-field es-hpr-profile-contact-field">
+                    <span class="es-hpr-profile-contact-label">Country</span>
+                    <input
+                      type="text"
+                      class="es-textInput"
+                      data-es-hpr-patient-input="country"
+                      autocomplete="country"
+                      value="${country}"
+                    />
+                  </label>
+                </div>
+              </div>
+            </div>
+          `;
+        }
+
+        function renderPreview() {
+          const data = state.selectedData || {};
+          normalizeRetrievedData(data);
+          const prefill = data.prefill || {};
+          const patient = prefill.patient && typeof prefill.patient === "object" ? prefill.patient : {};
+          const appointment = data.appointment || {};
+          const patientName = `${String(patient.first_name || "").trim()} ${String(patient.last_name || "").trim()}`.trim();
+          const maskedMedicareLastFour = getMaskedMedicareLastFour(patient.medicare || "");
+          const questionEntries = getPreviewQuestionEntries();
+          const consentQuestionEntries = getConsentQuestionEntries();
+          const hasConsentQuestions = consentQuestionEntries.length > 0;
+          const checkoutButtonLabel = getCheckoutButtonLabel();
+          const calendarAppointmentSelection = usesCalendarAppointmentSelection();
+          const patientContinueLabel = copy.review_medical || "Continue to medical details";
+          const patientContinueCopy = "If your personal details are correct, continue to review your medical details.";
+          const medicalContinueLabel = hasConsentQuestions ? (copy.review_consent || "Continue to consent") : "";
+          const medicalContinueCopy = hasConsentQuestions
+            ? "Review or edit the loaded medical details above, then continue to the consent step."
+            : calendarAppointmentSelection
+              ? "Review or edit the loaded medical details above, then choose your appointment time in the calendar."
+              : "Review or edit the loaded medical details above, then continue to checkout.";
+          const consentStepCopy = calendarAppointmentSelection
+            ? "Please read the consent below and check the box to continue to the appointment calendar."
+            : "Please read the consent below and check the box to continue to checkout.";
+          const consentContinueLabel = checkoutButtonLabel;
+          const appointmentLabel = String(appointment.appointment_label || "").trim();
+          const appointmentWhen = formatDateTime(appointment.starts_at || "");
+
+          const patientDetailRows = [
+            ["Email", patient.email || ""],
+            ["Date of birth", formatDate(patient.date_of_birth || "")],
+            ["Medicare (last 4)", maskedMedicareLastFour],
+            ["Medicare reference", patient.medicare_reference_number || ""],
+          ]
+            .filter((row) => !!String(row[1] || "").trim())
+            .map(([label, value]) => `
+              <div class="es-hpr-profile-item">
+                <div class="es-hpr-profile-label">${escapeHtml(label)}</div>
+                <div class="es-hpr-profile-value">${escapeHtml(value)}</div>
+              </div>
+            `)
+            .join("");
+
+          const patientContactSection = renderRetrievedPatientContactEditor(patient);
+          const hasEditableContactValues = [
+            patient.phone,
+            patient.address_1,
+            patient.address_2,
+            patient.city,
+            patient.state,
+            patient.post_code,
+            patient.country,
+          ].some((value) => !!String(value || "").trim());
+          const hasPatientDetails = patientDetailRows.length > 0 || hasEditableContactValues || !!patientName;
+          const savedFromParts = [appointmentLabel, appointmentWhen].filter(Boolean);
+          const patientDetailsCard = hasPatientDetails
+            ? `
+                <div class="es-hpr-profile-card">
+                  <div class="es-hpr-profile-head">
+                    <div class="es-hpr-profile-intro">
+                      <h6 class="es-hpr-profile-name">${escapeHtml(patientName || "Patient information")}</h6>
+                      <p class="es-hpr-profile-copy">Check these details. You can update your phone number or address.</p>
+                    </div>
+                  </div>
+                  <div class="es-hpr-profile-grid">
+                    ${patientDetailRows}
+                  </div>
+                  ${patientContactSection}
+                  ${savedFromParts.length ? `<p class="es-hpr-profile-footer">Saved from ${escapeHtml(savedFromParts.join(" | "))}</p>` : ""}
+                </div>
+              `
+            : '<div class="es-hpr-empty">No patient summary was returned for this appointment.</div>';
+
+          refs.preview.innerHTML = `
+            <div class="es-hpr-preview-head">
+              <div>
+                <h4 class="es-hpr-preview-title">Your most recent saved details</h4>
+              </div>
+              <button type="button" class="es-hpr-btn" data-es-hpr-use-another-email>${escapeHtml(copy.review_another_email || "Use another email")}</button>
+            </div>
+
+            <div class="es-hpr-preview-step" data-es-hpr-preview-step="patient">
+              <div class="es-hpr-preview-sections">
+                <div class="es-hpr-block">
+                  ${patientDetailsCard}
+                </div>
+              </div>
+              <div class="es-hpr-preview-actions">
+                <div class="es-hpr-choice">
+                  <div>
+                    <h5 class="es-hpr-choice-title">${escapeHtml(patientContinueLabel)}</h5>
+                    <p class="es-hpr-choice-copy">${escapeHtml(patientContinueCopy)}</p>
+                  </div>
+                  <button type="button" class="es-hpr-btn es-hpr-btn--primary" data-es-hpr-confirm-patient>${escapeHtml(patientContinueLabel)}</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="es-hpr-preview-step" data-es-hpr-preview-step="medical" hidden>
+              <div class="es-hpr-preview-sections">
+                <div class="es-hpr-block">
+                  <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap;">
+                    <button
+                      type="button"
+                      class="es-hpr-edit-toggle"
+                      data-es-hpr-back-to-patient
+                      style="display:inline-flex;align-items:center;gap:6px;white-space:nowrap;flex:0 0 auto;order:0;"
+                    >
+                      <span class="es-hpr-edit-toggle-icon"><i class="fa-solid fa-arrow-left"></i></span>
+                      <span>${escapeHtml(copy.back || "Back")}</span>
+                    </button>
+                    <div style="min-width:0;flex:1 1 320px;order:1;">
+                      <h5 class="es-hpr-block-title">Medical Details</h5>
+                      <p class="es-hpr-block-helper" data-es-hpr-question-helper>${escapeHtml(getQuestionSummaryText(questionEntries))}</p>
+                    </div>
+                  </div>
+                  <div class="es-hpr-answer-list" data-es-hpr-answer-list></div>
+                </div>
+              </div>
+              <div class="es-hpr-preview-actions">
+                <div class="es-hpr-choice">
+                  <div>
+                    <h5 class="es-hpr-choice-title">${escapeHtml(hasConsentQuestions ? medicalContinueLabel : checkoutButtonLabel)}</h5>
+                    <p class="es-hpr-choice-copy">${escapeHtml(medicalContinueCopy)}</p>
+                  </div>
+                  <button type="button" class="es-hpr-btn es-hpr-btn--primary" data-es-hpr-update>${escapeHtml(hasConsentQuestions ? medicalContinueLabel : checkoutButtonLabel)}</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="es-hpr-preview-step" data-es-hpr-preview-step="consent"${hasConsentQuestions ? "" : " hidden"}>
+              <div class="es-hpr-preview-sections">
+                <div class="es-hpr-block">
+                  <h5 class="es-hpr-block-title">Patient Consent</h5>
+                  <p class="es-hpr-block-helper">${escapeHtml(consentStepCopy)}</p>
+                  <div class="es-hpr-consent-list" data-es-hpr-consent-list></div>
+                </div>
+              </div>
+              <div class="es-hpr-preview-actions">
+                <div class="es-hpr-choice">
+                  <div>
+                    <h5 class="es-hpr-choice-title">${escapeHtml(consentContinueLabel)}</h5>
+                    <p class="es-hpr-choice-copy">${escapeHtml(calendarAppointmentSelection ? "Once you have checked the consent box, continue to choose your appointment time." : "Once you have checked the consent box, continue to checkout.")}</p>
+                  </div>
+                  <div class="es-hpr-actions">
+                    <button type="button" class="es-hpr-btn" data-es-hpr-back-to-medical>${escapeHtml(copy.back || "Back")}</button>
+                    <button type="button" class="es-hpr-btn es-hpr-btn--primary" data-es-hpr-confirm-consent>${escapeHtml(consentContinueLabel)}</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          `;
+
+          syncRetrievedPatientContactDisplay(refs.preview);
+          bindRetrievedPatientContactActions(refs.preview);
+          bindRetrievedPatientInputs(refs.preview);
+
+          const consentList = refs.preview.querySelector("[data-es-hpr-consent-list]");
+          if (consentList) {
+            if (consentQuestionEntries.length > 0) {
+              consentQuestionEntries.forEach((entry) => {
+                consentList.appendChild(createConsentQuestionCard(entry));
+              });
+            } else {
+              const empty = document.createElement("div");
+              empty.className = "es-hpr-empty";
+              empty.textContent = "No consent question was returned for this booking.";
+              consentList.appendChild(empty);
+            }
+          }
+
+          const answerList = refs.preview.querySelector("[data-es-hpr-answer-list]");
+          if (answerList) {
+            if (questionEntries.length > 0) {
+              getPrefillSections().forEach((section, sectionIndex) => {
+                const questions = Array.isArray(section && section.questions) ? section.questions : [];
+                if (questions.length > 0) {
+                  ensureAnswerSection(answerList, section, sectionIndex);
+                }
+              });
+
+              questionEntries.forEach((entry) => {
+                const sectionList = ensureAnswerSection(answerList, entry.section, entry.sectionIndex);
+                if (sectionList) {
+                  sectionList.appendChild(createQuestionRow(entry));
+                }
+              });
+
+              const conditionalEmpty = document.createElement("div");
+              conditionalEmpty.className = "es-hpr-empty";
+              conditionalEmpty.hidden = true;
+              conditionalEmpty.setAttribute("data-es-hpr-answer-empty", "");
+              conditionalEmpty.textContent = "No form fields are currently shown for these answers.";
+              answerList.appendChild(conditionalEmpty);
+            } else {
+              const empty = document.createElement("div");
+              empty.className = "es-hpr-empty";
+              empty.textContent = "No reusable questionnaire answers were attached to this booking, but you can still load the saved patient details.";
+              answerList.appendChild(empty);
+            }
+          }
+
+          applyPreviewConditionals();
+
+          const useAnotherEmailBtn = refs.preview.querySelector("[data-es-hpr-use-another-email]");
+          const patientStep = refs.preview.querySelector('[data-es-hpr-preview-step="patient"]');
+          const medicalStep = refs.preview.querySelector('[data-es-hpr-preview-step="medical"]');
+          const consentStep = refs.preview.querySelector('[data-es-hpr-preview-step="consent"]');
+          const confirmPatientBtn = refs.preview.querySelector("[data-es-hpr-confirm-patient]");
+          const confirmConsentBtn = refs.preview.querySelector("[data-es-hpr-confirm-consent]");
+          const backToPatientBtn = refs.preview.querySelector("[data-es-hpr-back-to-patient]");
+          const backToMedicalBtn = refs.preview.querySelector("[data-es-hpr-back-to-medical]");
+          const updateBtn = refs.preview.querySelector("[data-es-hpr-update]");
+
+          showPreviewStep("patient");
+
+          if (useAnotherEmailBtn) {
+            useAnotherEmailBtn.addEventListener("click", () => {
+              state.selectedData = null;
+              state.challengeToken = "";
+              state.editingQuestionKeys.clear();
+              state.contactDetailsEditing = false;
+              state.contactDetailsEditTarget = "";
+              if (refs.codeInput) {
+                refs.codeInput.value = "";
+              }
+              const history = getHistoryApi();
+              if (history && typeof history.clearToken === "function") {
+                history.clearToken();
+              }
+              setStage("email");
+              setStatus("", "info");
+            });
+          }
+
+          if (confirmPatientBtn) {
+            confirmPatientBtn.addEventListener("click", () => {
+              showPreviewStep("medical");
+              window.requestAnimationFrame(() => {
+                if (medicalStep) {
+                  medicalStep.scrollIntoView({ behavior: "smooth", block: "start" });
+                }
+              });
+            });
+          }
+
+          if (confirmConsentBtn) {
+            confirmConsentBtn.addEventListener("click", () => {
+              void proceedToCheckout();
+            });
+          }
+
+          if (backToPatientBtn) {
+            backToPatientBtn.addEventListener("click", () => {
+              showPreviewStep("patient");
+              window.requestAnimationFrame(() => {
+                if (patientStep) {
+                  patientStep.scrollIntoView({ behavior: "smooth", block: "start" });
+                }
+              });
+            });
+          }
+
+          if (backToMedicalBtn) {
+            backToMedicalBtn.addEventListener("click", () => {
+              showPreviewStep("medical");
+              window.requestAnimationFrame(() => {
+                if (medicalStep) {
+                  medicalStep.scrollIntoView({ behavior: "smooth", block: "start" });
+                }
+              });
+            });
+          }
+
+          if (updateBtn) {
+            updateBtn.addEventListener("click", () => {
+              if (hasConsentQuestions) {
+                if (!validateVisiblePreviewQuestions()) {
+                  return;
+                }
+
+                showPreviewStep("consent");
+                window.requestAnimationFrame(() => {
+                  if (consentStep) {
+                    consentStep.scrollIntoView({ behavior: "smooth", block: "start" });
+                  }
+                });
+                return;
+              }
+
+              void proceedToCheckout();
+            });
+          }
+        }
+
+
+        async function loadLatest(rebookingToken = "") {
+          const history = getHistoryApi();
+          if (!history) {
+            setStage("email");
+            setStatus("Returning patient access could not be initialized. Please reload the page.", "error");
+            return;
+          }
+          setStage("loading");
+          setStatus("", "info");
+          setBusy(true);
+          const retry = { label: "Try again", onClick: () => loadLatest(rebookingToken) };
+
+          try {
+            const { response, result } = rebookingToken
+              ? await history.loadRebookingPrefill(rebookingToken, root.dataset.esHprPageId)
+              : await history.loadLatest();
+            if (!response?.ok || !result?.ok || !result.data?.prefill) {
+              const canRetry = !response || response.status === 429 || response.status >= 500;
+              // An expired or rejected token would fail the same way every time.
+              if (!canRetry && !rebookingToken) history.clearToken();
+              setStage("email");
+              setStatus(result?.message || "We could not load your saved details.", "error", canRetry ? { action: retry } : {});
+              return;
+            }
+
+            if (rebookingToken) useCurrentQuestionnaire(result.data);
+            state.selectedData = normalizeRetrievedData(result.data);
+            state.editingQuestionKeys.clear();
+            state.contactDetailsEditing = false;
+            state.contactDetailsEditTarget = "";
+            renderPreview();
+            setStage("preview");
+
+            await notifyListener({
+              phase: "prefillLoaded",
+              mode: null,
+              appointments: [],
+              data: state.selectedData,
+              actions: getActions(),
+            });
+          } catch (_) {
+            setStage("email");
+            setStatus("We could not load your saved details. Try again, request a new code or continue with this booking.", "error", { action: retry });
+          } finally {
+            setBusy(false);
+          }
+        }
+
+        async function proceedToCheckout() {
+          if (state.busy || !state.selectedData) return;
+          if (!validateConsentQuestions()) return;
+          if (!validateVisiblePreviewQuestions()) return;
+
+          setBusy(true);
+          setStatus("Preparing checkout...", "loading");
+
+          try {
+            const bridge = getBridge() || await waitForBridge();
+            const shouldContinue = await notifyListener({
+              phase: "beforeApply",
+              mode: "update",
+              appointments: [],
+              data: state.selectedData,
+              actions: getActions(),
+            });
+
+            if (!shouldContinue) {
+              setStatus("Default checkout action was skipped by the custom listener.", "info");
+              return;
+            }
+
+            const applyResult = await bridge.applyRetrievedData(state.selectedData, {
+              mode: "update",
+              navigate: true,
+              animate: true,
+            });
+
+            if (!applyResult || !applyResult.ok) {
+              setStatus(String((applyResult && applyResult.message) || "We could not apply the retrieved details."), "error");
+              return;
+            }
+
+            const bridgeState = typeof bridge.getState === "function" ? bridge.getState() : null;
+            const hasAppointmentCalendar =
+              typeof bridge.hasAppointmentSelection === "function"
+                ? !!bridge.hasAppointmentSelection()
+                : (
+                    Array.isArray(bridgeState && bridgeState.steps) &&
+                    bridgeState.steps.some(
+                      (step) => step && step.type === "appointmentSelection"
+                    )
+                  );
+
+            setWidgetVisible(false);
+
+            if (hasAppointmentCalendar && typeof bridge.goToAppointmentStep === "function") {
+              try {
+                await bridge.goToAppointmentStep({
+                  animate: true,
+                  scroll: true,
+                });
+              } catch (error) {
+                console.error("[ES Headless Retrieve] Failed to open appointment step.", error);
+                setWidgetVisible(true);
+                setStatus("We could not open the appointment calendar.", "error");
+                return;
+              }
+
+              setStatus(
+                "Loaded. Please choose your appointment time in the calendar before continuing to payment.",
+                "success"
+              );
+
+              await notifyListener({
+                phase: "afterApply",
+                mode: "update",
+                appointments: [],
+                data: state.selectedData,
+                result: {
+                  applyResult,
+                  paymentResult: null,
+                  appointmentSelection: true,
+                },
+                actions: getActions(),
+              });
+              return;
+            }
+
+            const paymentResult = await bridge.enterPaymentStep({
+              validate: false,
+              sync: true,
+              scroll: true,
+            });
+
+            // The form already moved the patient to the step that needs attention.
+            if (["validation_failed", "appointment_required"].includes(paymentResult?.reason)) return;
+
+            if (!paymentResult || !paymentResult.ok) {
+              setWidgetVisible(true);
+              setStatus("We could not open the checkout page.", "error");
+              return;
+            }
+
+            setStatus("Checkout is ready.", "success");
+
+            await notifyListener({
+              phase: "afterApply",
+              mode: "update",
+              appointments: [],
+              data: state.selectedData,
+              result: {
+                applyResult,
+                paymentResult,
+              },
+              actions: getActions(),
+            });
+          } catch (error) {
+            console.error("[ES Returning Patient] The booking form could not continue.", error);
+            setWidgetVisible(true);
+            setStatus("We could not continue with your booking. Please try again.", "error");
+          } finally {
+            setBusy(false);
+          }
+        }
+
+        function updateResendButton() {
+          refs.resendBtn.disabled = state.busy || state.resendWait > 0;
+          const label = copy.resend_code || "Send a new code";
+          refs.resendBtn.textContent = state.resendWait > 0 ? `${label} (${state.resendWait}s)` : label;
+        }
+
+        function startResendWait() {
+          const running = state.resendWait > 0;
+          state.resendWait = RESEND_DELAY_SECONDS;
+          updateResendButton();
+          if (running) return;
+
+          const tick = () => {
+            state.resendWait -= 1;
+            updateResendButton();
+            if (state.resendWait > 0) window.setTimeout(tick, 1000);
+          };
+          window.setTimeout(tick, 1000);
+        }
+
+        async function sendCode() {
+          if (state.busy) return;
+          const history = getHistoryApi();
+          if (!history) {
+            setStatus("Returning patient access is still initializing. Please try again shortly.", "error");
+            return;
+          }
+          const email = refs.emailInput.value.trim();
+          if (!email || !refs.emailInput.checkValidity()) {
+            setStatus("Enter a valid email address.", "error");
+            return;
+          }
+
+          // A code already sent to this address stays usable if this request fails.
+          if (email.toLowerCase() !== state.email.toLowerCase()) state.challengeToken = "";
+          state.email = email;
+          refs.codeInput.value = "";
+          setBusy(true);
+          setStatus("Sending verification code...", "loading");
+          try {
+            const { response, result } = await history.requestRebookingCode(email, root.dataset.esHprPageId);
+            if (!response?.ok || !result?.ok || !result.challenge_token) {
+              if (response?.status === 429 && state.challengeToken) setStage("code");
+              setStatus(result?.message || "We could not send the verification code.", "error");
+              return;
+            }
+
+            state.challengeToken = result.challenge_token;
+            setStage("code");
+            startResendWait();
+            setStatus(result.message, "info");
+          } catch (_) {
+            setStatus("We could not send the verification code. Please try again.", "error");
+          } finally {
+            setBusy(false);
+          }
+        }
+
+        let redirectLoader = null;
+
+        function hideRedirectLoader() {
+          redirectLoader?.remove();
+          redirectLoader = null;
+          refs.choices.querySelectorAll("[aria-busy]").forEach((link) => link.removeAttribute("aria-busy"));
+        }
+
+        // A link to this page only changes the hash and shows the loading stage, so the overlay
+        // is for links that load another page, which can take a while.
+        function showRedirectLoader(event, link, label) {
+          if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+          const target = new URL(link.href, window.location.href);
+          const here = new URL(window.location.href);
+          if (target.origin === here.origin && target.pathname === here.pathname && target.search === here.search) return;
+          hideRedirectLoader();
+          link.setAttribute("aria-busy", "true");
+          const overlay = document.createElement("div");
+          overlay.className = "es-hpr-redirect";
+          overlay.setAttribute("role", "status");
+          overlay.setAttribute("aria-live", "polite");
+          const styles = window.getComputedStyle(root);
+          for (const name of ["--es-hpr-accent", "--es-hpr-accent-rgb"]) {
+            const value = styles.getPropertyValue(name).trim();
+            if (value) overlay.style.setProperty(name, value);
+          }
+          overlay.style.fontFamily = styles.fontFamily;
+          const spinner = document.createElement("span");
+          spinner.className = "es-hpr-redirect-spinner";
+          spinner.setAttribute("aria-hidden", "true");
+          const text = document.createElement("p");
+          text.className = "es-hpr-redirect-copy";
+          text.textContent = (copy.redirecting || "Opening {appointment_type}…").replaceAll("{appointment_type}", () => label);
+          overlay.append(spinner, text);
+          document.body.append(overlay);
+          redirectLoader = overlay;
+          window.requestAnimationFrame(() => overlay.classList.add("is-visible"));
+        }
+
+        // Coming back with the browser's Back button can restore this page with the overlay still up.
+        window.addEventListener("pageshow", (event) => { if (event.persisted) hideRedirectLoader(); });
+
+        function renderChoices(choices) {
+          hideRedirectLoader();
+          refs.choices.replaceChildren();
+          const hashKey = getHistoryApi().config.rebooking_hash_key;
+          for (const choice of choices) {
+            const url = new URL(choice.url, window.location.origin);
+            if (url.origin !== window.location.origin || !new URLSearchParams(url.hash.slice(1)).has(hashKey)) continue;
+            const link = document.createElement("a");
+            link.className = "es-hpr-choice-link";
+            link.href = url.href;
+            link.setAttribute("aria-label", (copy.rebook || "Book {appointment_type} again").replaceAll("{appointment_type}", () => choice.label));
+            const name = document.createElement("span");
+            name.className = "es-hpr-choice-name";
+            name.textContent = choice.label;
+            const action = document.createElement("span");
+            action.className = "es-hpr-choice-action";
+            action.setAttribute("aria-hidden", "true");
+            action.textContent = copy.rebook_action || "Book again";
+            link.append(name, action);
+            link.addEventListener("click", (event) => showRedirectLoader(event, link, choice.label));
+            refs.choices.append(link);
+          }
+          if (!refs.choices.childElementCount) {
+            const empty = document.createElement("p");
+            empty.className = "es-hpr-choice-empty";
+            empty.textContent = copy.no_choices;
+            refs.choices.append(empty);
+          }
+          setStage("choices");
+        }
+
+        async function verifyCode() {
+          if (state.busy) return;
+          const history = getHistoryApi();
+          if (!history) {
+            setStatus("Returning patient access is still initializing. Please try again shortly.", "error");
+            return;
+          }
+          const code = refs.codeInput.value.replace(/\D+/g, "").slice(0, 6);
+          if (!/^\d{6}$/.test(code)) {
+            setStatus("Enter the six-digit code from your email.", "error");
+            return;
+          }
+
+          setBusy(true);
+          setStatus("Verifying code...", "loading");
+          try {
+            const { response, result } = await history.verifyCode(state.email, code, state.challengeToken);
+            if (!response?.ok || !result?.ok || !Array.isArray(result.choices)) {
+              setStatus(result?.message || "The verification code is invalid or has expired.", "error");
+              return;
+            }
+            refs.codeInput.value = "";
+            setStatus("", "info");
+            if (result.identity_required) {
+              // Several patients share this email. The code is sent again with their details.
+              state.verifiedCode = code;
+              setStage("identity");
+              return;
+            }
+            state.challengeToken = "";
+            renderChoices(result.choices);
+          } catch (_) {
+            setStatus("We could not verify the code. Please try again.", "error");
+          } finally {
+            getHistoryApi().setChallengeToken("");
+            setBusy(false);
+          }
+        }
+
+        async function confirmIdentity() {
+          if (state.busy) return;
+          const identity = {
+            first_name: refs.firstNameInput.value.trim(),
+            last_name: refs.lastNameInput.value.trim(),
+            date_of_birth: parseBirthDate(refs.birthDateInput.value),
+          };
+          if (!identity.first_name || !identity.last_name || !refs.birthDateInput.value.trim()) {
+            setStatus("Enter your first name, last name and date of birth.", "error");
+            return;
+          }
+          if (!identity.date_of_birth) {
+            setStatus("Enter a valid date of birth as dd/mm/yyyy.", "error");
+            refs.birthDateInput.focus();
+            return;
+          }
+
+          setBusy(true);
+          setStatus("Finding your bookings...", "loading");
+          try {
+            const { response, result } = await getHistoryApi()
+              .verifyCode(state.email, state.verifiedCode, state.challengeToken, identity);
+            if (!response?.ok || !result?.ok || !Array.isArray(result.choices)) {
+              // Without a reason, a 403 means the code expired while the patient was typing.
+              if (response?.status === 403 && !result?.reason) {
+                state.verifiedCode = "";
+                setStage("code");
+              }
+              setStatus(result?.message || "We could not check your details. Please try again.", "error");
+              return;
+            }
+            state.challengeToken = "";
+            clearIdentity();
+            setStatus("", "info");
+            renderChoices(result.choices);
+          } catch (_) {
+            setStatus("We could not check your details. Please try again.", "error");
+          } finally {
+            getHistoryApi().setChallengeToken("");
+            setBusy(false);
+          }
+        }
+
+        function clearIdentity() {
+          state.verifiedCode = "";
+          for (const input of [refs.firstNameInput, refs.lastNameInput, refs.birthDateInput]) input.value = "";
+        }
+
+        function setEmailHelp(open) {
+          refs.emailHelp.hidden = !open;
+          refs.emailHelpButton.setAttribute("aria-expanded", String(open));
+        }
+
+        function bindUi() {
+          refs.continueBtn.textContent = (copy.continue || "Continue with {current_appointment_type}")
+            .replaceAll("{current_appointment_type}", () => getAppointmentTypeName() || "this booking");
+          refs.continueBtn.addEventListener("click", () => { void bookAppointmentFromStatus(); });
+          refs.yesBtn.addEventListener("click", () => { void bookAppointmentFromStatus(); });
+          refs.noBtn.addEventListener("click", () => {
+            const history = getHistoryApi();
+            if (!history) {
+              setStatus("Returning patient access is still initializing. Please try again shortly.", "error");
+              return;
+            }
+            const existingToken = history.getToken();
+            if (existingToken) {
+              void loadLatest();
+              return;
+            }
+            refs.emailInput.value ||= window.formHandlerData?.submission_template?.patient?.email || "";
+            setStage("email");
+            setStatus("", "info");
+          });
+          refs.sendBtn.addEventListener("click", () => { void sendCode(); });
+          refs.resendBtn.addEventListener("click", () => { void sendCode(); });
+          refs.verifyBtn.addEventListener("click", () => { void verifyCode(); });
+          refs.birthDateInput.addEventListener("input", () => {
+            // Leave the text alone while the patient edits the middle of it.
+            const { value, selectionStart } = refs.birthDateInput;
+            if (selectionStart === value.length) refs.birthDateInput.value = formatBirthDateInput(value);
+          });
+          refs.birthDateInput.addEventListener("change", () => {
+            refs.birthDateInput.value = formatBirthDateInput(refs.birthDateInput.value);
+          });
+          refs.identityBtn.addEventListener("click", () => { void confirmIdentity(); });
+          refs.emailHelpButton.addEventListener("click", () => setEmailHelp(refs.emailHelp.hidden));
+          document.addEventListener("click", (event) => {
+            if (!refs.emailHelpButton.contains(event.target) && !refs.emailHelp.contains(event.target)) {
+              setEmailHelp(false);
+            }
+          });
+          root.addEventListener("keydown", (event) => {
+            if (event.key !== "Escape" || refs.emailHelp.hidden) return;
+            setEmailHelp(false);
+            refs.emailHelpButton.focus();
+          });
+
+          for (const [button, stage] of [[refs.backPromptBtn, "prompt"], [refs.backEmailBtn, "email"], [refs.backIdentityBtn, "email"]]) {
+            button.addEventListener("click", () => {
+              refs.codeInput.value = "";
+              clearIdentity();
+              setStage(stage);
+              setStatus("", "info");
+            });
+          }
+          for (const [input, action] of [[refs.emailInput, sendCode], [refs.codeInput, verifyCode],
+            [refs.firstNameInput, confirmIdentity], [refs.lastNameInput, confirmIdentity], [refs.birthDateInput, confirmIdentity]]) {
+            input.addEventListener("keydown", (event) => {
+              if (event.key !== "Enter") return;
+              event.preventDefault();
+              void action();
+            });
+          }
+
+          bindRetrievedPaymentBackOverride();
+        }
+
+        function consumeRebookingToken() {
+          const url = new URL(window.location.href);
+          const fragment = new URLSearchParams(url.hash.slice(1));
+          const hashKey = getHistoryApi().config.rebooking_hash_key;
+          const token = fragment.get(hashKey) || "";
+          if (fragment.has(hashKey)) {
+            fragment.delete(hashKey);
+            url.hash = fragment.toString();
+            window.history.replaceState(window.history.state, "", url.href);
+          }
+          return token;
+        }
+
+        async function init() {
+          setStage("prompt");
+          setWidgetVisible(true);
+          bindUi();
+          document.addEventListener("es:headless:bridge-ready", () => {
+            if (!root.hidden) getBridge()?.hideShell();
+          });
+
+          if (!await waitFor(() => !!getHistoryApi(), 10000)) {
+            console.error("[ES Returning Patient] The plugin's booking script did not load.");
+            refs.noBtn.disabled = true;
+            setStatus("Saved details are unavailable right now. You can still continue as a new patient.", "error");
+            return;
+          }
+
+          const history = getHistoryApi();
+          const token = consumeRebookingToken();
+          const hasSavedDetails = !!(token || history.getToken());
+          // Keep the patient's place if they moved on while scripts were loading.
+          if (hasSavedDetails) setStage("loading");
+          window.addEventListener("hashchange", () => {
+            const selectedToken = consumeRebookingToken();
+            if (!selectedToken) return;
+            setWidgetVisible(true);
+            void loadLatest(selectedToken);
+          });
+          // Listeners may use the booking form as soon as they are called.
+          if (typeof window.onPatientRetrieveData === "function") await waitFor(() => !!getBridge(), 10000);
+          await notifyListener({
+            phase: "ready",
+            mode: null,
+            appointments: [],
+            data: null,
+            actions: getActions(),
+          });
+
+          if (hasSavedDetails) {
+            await loadLatest(token || "");
+          }
+        }
+
+        screen = {
+          connected: () => {
+            const bridge = getBridge();
+            if (root.hidden) bridge.showShell();
+            else bridge.hideShell();
+          },
+          open: () => {
+            if (state.busy) return;
+            setStage("prompt");
+            setStatus("", "info");
+            setWidgetVisible(true);
+          },
+          close: () => setWidgetVisible(false),
+          getStage: () => (root.hidden ? "closed" : state.stage),
+        };
+
+        void init();
+      }
+    })();
+  </script>
+</div>

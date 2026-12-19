@@ -42,7 +42,7 @@ final class PublicGuestRoutes
         register_rest_route('v1', '/available-times', [
             'methods' => 'GET',
             'callback' => [$clinikoController, 'getAvailableTimes'],
-            'permission_callback' => [$guard, 'allowPublicRead'],
+            'permission_callback' => [$guard, 'allowAvailabilityRead'],
         ]);
 
         register_rest_route('v1', '/practitioners', [
@@ -66,13 +66,13 @@ final class PublicGuestRoutes
         register_rest_route('v1', '/appointment-calendar', [
             'methods' => 'GET',
             'callback' => [$clinikoController, 'getAppointmentCalendar'],
-            'permission_callback' => [$guard, 'allowPublicRead'],
+            'permission_callback' => [$guard, 'allowAvailabilityRead'],
         ]);
 
         register_rest_route('v1', '/next-available-times', [
             'methods' => 'GET',
             'callback' => [$clinikoController, 'getNextAvailableTimes'],
-            'permission_callback' => [$guard, 'allowPublicRead'],
+            'permission_callback' => [$guard, 'allowAvailabilityRead'],
         ]);
 
 
@@ -105,13 +105,13 @@ final class PublicGuestRoutes
         register_rest_route('v2', '/booking-attempts/return-policy-quote', [
             'methods' => 'POST',
             'callback' => [$bookingAttemptController, 'quoteReturnPolicy'],
-            'permission_callback' => [$guard, 'allowPublicMutation'],
+            'permission_callback' => [$guard, 'allowBookingQuote'],
         ]);
 
         register_rest_route('v2', '/booking-attempts/preflight', [
             'methods' => 'POST',
             'callback' => [$bookingAttemptController, 'preflight'],
-            'permission_callback' => [$guard, 'allowPublicMutation'],
+            'permission_callback' => [$guard, 'allowBookingPreflight'],
         ]);
 
         register_rest_route('v2', '/booking-attempts/charge-stripe', [

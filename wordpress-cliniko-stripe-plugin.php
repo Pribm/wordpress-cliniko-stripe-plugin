@@ -7,14 +7,14 @@ Plugin URI: https://github.com/Pribm/wordpress-cliniko-stripe-plugin
 Description: Integração entre Stripe e Cliniko via WordPress.
 Author: Paulo Monteiro
 Author URI: https://github.com/Pribm
-Version: 2.3.0
+Version: 2.4.0
 Requires Plugins: ultimate-member
 GitHub Plugin URI: Pribm/wordpress-cliniko-stripe-plugin
 Primary Branch: main
 Release Asset: true
 */
 defined('ABSPATH') || exit;
-define('WP_CLINIKO_PLUGIN_VERSION', '2.3.0');
+define('WP_CLINIKO_PLUGIN_VERSION', '2.4.0');
 
 use Elementor\Plugin;
 
@@ -55,6 +55,9 @@ App\Bootstrap::init();
 add_filter('wp_headers', function (array $headers): array {
   // Domains used by Tyro Health / Medipass SDK (staging + prod + CDN).
   $allow = [
+    'https://*.stripe.com',                     // Stripe.js, Elements, and Stripe API endpoints
+    'https://*.stripe.network',                 // Stripe fraud-prevention signals
+    'https://*.link.com',                       // Stripe Link resources
     'https://test-tyro.mtf.gateway.mastercard.com', // Tyro staging checkout
     'https://tyro.gateway.mastercard.com',          // Tyro production checkout
     'https://unpkg.com',                            // SDK CDN

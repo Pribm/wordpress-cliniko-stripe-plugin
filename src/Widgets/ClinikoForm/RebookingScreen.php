@@ -22,10 +22,19 @@ final class RebookingScreen
         'code_text' => ['Verification text', 'Enter the six-digit code from your email to see your rebooking options.'],
         'code_label' => ['Code field', '6-digit code'],
         'verify_code' => ['Verify button', 'Verify code'],
+        'resend_code' => ['Send another code button', 'Send a new code'],
+        'identity_title' => ['Shared email heading', 'Who is booking?'],
+        'identity_text' => ['Shared email text', 'More than one person uses this email address. Enter the patient’s details so we can open the right records.'],
+        'first_name_label' => ['First name field', 'First name'],
+        'last_name_label' => ['Last name field', 'Last name'],
+        'birth_date_label' => ['Date of birth field', 'Date of birth'],
+        'confirm_identity' => ['Confirm patient button', 'Find my bookings'],
         'choices_title' => ['Appointment choices heading', 'Choose an appointment'],
         'choices_text' => ['Appointment choices text', 'Choose a type you’ve booked before or continue with this booking.'],
         'no_choices' => ['No rebooking options text', 'None of the appointment types you’ve booked are available to rebook online.'],
-        'rebook' => ['Rebook button', 'Book {appointment_type} again'],
+        'rebook' => ['Rebook link name (screen readers)', 'Book {appointment_type} again'],
+        'rebook_action' => ['Rebook link action', 'Book again'],
+        'redirecting' => ['Opening another page message', 'Opening {appointment_type}…'],
         'continue' => ['Continue button', 'Continue with {current_appointment_type}'],
         'back' => ['Back button', 'Back'],
         'loading_title' => ['Loading heading', 'Opening your saved details'],
@@ -42,7 +51,15 @@ final class RebookingScreen
     /** @param array<string,mixed> $settings */
     public static function render(array $settings, bool $isEditor, int $pageId, string $typeId): void
     {
-        $template = file_get_contents(dirname(__DIR__, 3) . '/returningPatientCustomCode.html');
+        if (
+            !$isEditor
+            && ($settings['rebooking_skip_for_logged_in_patient'] ?? '') === 'yes'
+            && !empty($settings['authenticated_patient_booking_active'])
+        ) {
+            return;
+        }
+
+        $template = file_get_contents(__DIR__ . '/templates/returning-patient-screen.phtml');
         if ($template === false) {
             return;
         }
@@ -52,9 +69,12 @@ final class RebookingScreen
             $value = sanitize_textarea_field((string) ($settings['rebooking_' . $key] ?? $default));
             $copy[$key] = $value === '' && !str_ends_with($key, '_text') ? $default : $value;
         }
+        $containerClass = sanitize_html_class(ltrim(trim((string) ($settings['rebooking_container_class'] ?? '')), '.'));
+        $layoutDebug = ($settings['rebooking_layout_debug'] ?? '') === 'yes';
         $image = is_array($settings['rebooking_image'] ?? null) ? $settings['rebooking_image'] : [];
         $imageMarkup = self::renderImage($image, ($settings['rebooking_show_image'] ?? 'yes') === 'yes');
         $destinations = [];
+        $setupNotes = [];
         if ($isEditor) {
             if (($settings['rebooking_destination'] ?? '') === 'yes') {
                 $destinations['regular appointment type'] = RebookingDestinations::pageId($typeId);
@@ -62,6 +82,15 @@ final class RebookingScreen
             $matchedType = RebookingDestinations::enabledMatchedType($settings);
             if ($matchedType !== '') {
                 $destinations['matched appointment type'] = RebookingDestinations::pageId($matchedType);
+            }
+
+            if ($destinations === []) {
+                $setupNotes[] = 'Patients cannot rebook on this page yet. Turn on “Use this page for returning patients” below Appointment Type.';
+            } elseif (in_array(0, $destinations, true)) {
+                $setupNotes[] = 'Publish this page, without a password, so returning patients can be sent here.';
+            }
+            if ($containerClass === '') {
+                $setupNotes[] = 'Set “Headless container class to toggle” so your booking form stays hidden while this screen is open. Skip this if your form hides itself.';
             }
         }
 

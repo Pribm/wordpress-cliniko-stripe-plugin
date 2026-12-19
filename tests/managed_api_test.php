@@ -410,6 +410,17 @@ $tests = [
         check(!$limiter->consume(ApiRateLimiter::remoteAddress(), 'test', 3), 'Header spoofing reset the budget');
         check(str_contains($GLOBALS['wpdb']->queries[0], 'ON DUPLICATE KEY'), 'Counter must be atomic in the shared database');
     },
+    'patients sharing an app and IP have separate budgets' => function (): void {
+        enableApi(); $s = ApiSettings::get(); $s['read_limit'] = 2; update_option(ApiSettings::OPTION, $s);
+        $request = oauthRequest(); ApiClients::map('https://identity.example.test', 'patient-eight', 8);
+        $policy = new AccessPolicy();
+        check($policy->authorize($request, endpoint('me')) === true && $policy->authorize($request, endpoint('me')) === true, 'Patient denied within budget');
+        $denied = $policy->authorize($request, endpoint('me'));
+        check(is_wp_error($denied) && $denied->get_error_code() === 'rate_limited', 'Patient budget not enforced');
+        $GLOBALS['claims']['sub'] = 'patient-eight';
+        $other = $policy->authorize($request, endpoint('me'));
+        check(!is_wp_error($other) || $other->get_error_code() !== 'rate_limited', 'One patient exhausted another patient budget');
+    },
     'attempt token and original application binding are enforced' => function (): void {
         enableApi(); $id = str_repeat('a', 32); $secret = 'attempt-secret';
         $request = oauthRequest(); $client = ApiClients::oauth('mobile-client');

@@ -1,8 +1,10 @@
 <?php
 
+use App\Widgets\ClinikoForm\PatientEmailSettings;
 use App\Widgets\ClinikoForm\RebookingScreen;
 use Elementor\Controls_Manager;
 use Elementor\Group_Control_Border;
+use Elementor\Group_Control_Box_Shadow;
 use Elementor\Group_Control_Typography;
 
 if (!defined('ABSPATH')) {
@@ -29,6 +31,23 @@ function register_returning_patient_controls($widget): void
         'return_value' => 'yes',
         'default' => 'no',
         'description' => 'Let returning patients verify their email and retrieve their saved booking details.',
+    ]);
+    $widget->add_control('rebooking_container_class', [
+        'label' => 'Headless container class to toggle',
+        'type' => Controls_Manager::TEXT,
+        'placeholder' => 'booking-container',
+        'description' => 'Enter one CSS class without the leading dot. This container is hidden while onboarding is open and shown again when onboarding hands control to the headless booking form.',
+        'condition' => $headless,
+    ]);
+    $widget->add_control('rebooking_skip_for_logged_in_patient', [
+        'label' => 'Skip onboarding for logged-in patients',
+        'type' => Controls_Manager::SWITCHER,
+        'label_on' => 'Yes',
+        'label_off' => 'No',
+        'return_value' => 'yes',
+        'default' => 'no',
+        'description' => 'When enabled, verified Cliniko patient accounts skip this screen. Ordinary WordPress logins still see onboarding.',
+        'condition' => $headless,
     ]);
     $widget->add_control('rebooking_show_image', [
         'label' => 'Show welcome image', 'type' => Controls_Manager::SWITCHER, 'default' => 'yes', 'return_value' => 'yes',
@@ -75,6 +94,8 @@ function register_returning_patient_controls($widget): void
     ]);
     register_returning_patient_copy_controls($widget, array_diff_key(RebookingScreen::COPY, $welcomeKeys), $headless);
     $widget->end_controls_section();
+
+    PatientEmailSettings::registerControls($widget);
 }
 
 /**
@@ -107,6 +128,8 @@ function register_returning_patient_style_controls($widget): void
     ]);
 
     $screen = '{{WRAPPER}} .es-hpr-widget';
+    $shell = 'html body {{WRAPPER}} .es-hpr-widget.es-hpr-shell';
+    $shellEditor = $shell . '[data-es-hpr-editor]';
     $card = '{{WRAPPER}} .es-hpr-card';
     $buttons = '{{WRAPPER}} .es-hpr-widget .es-hpr-btn';
     foreach ([
@@ -133,8 +156,75 @@ function register_returning_patient_style_controls($widget): void
         ]);
     }
     $widget->add_group_control(Group_Control_Border::get_type(), ['name' => 'rebooking_card_border', 'selector' => $card]);
+    $widget->add_group_control(Group_Control_Box_Shadow::get_type(), [
+        'name' => 'rebooking_card_shadow',
+        'label' => 'Card shadow',
+        'selector' => $card,
+    ]);
+
+    $widget->add_responsive_control('rebooking_fixed_navbar_height', [
+        'label' => 'Fixed navbar height',
+        'type' => Controls_Manager::SLIDER,
+        'size_units' => ['px', 'vh'],
+        'range' => [
+            'px' => ['min' => 0, 'max' => 400],
+            'vh' => ['min' => 0, 'max' => 50],
+        ],
+        'description' => 'Total height of fixed headers and navigation bars above the onboarding screen. The screen reserves this space and centers the card below it.',
+        'selectors' => [
+            $shell => '--es-hpr-navbar-height: {{SIZE}}{{UNIT}} !important;',
+        ],
+    ]);
+    $widget->add_control('rebooking_layout_debug', [
+        'label' => 'Show layout debug boxes',
+        'type' => Controls_Manager::SWITCHER,
+        'return_value' => 'yes',
+        'default' => 'no',
+        'description' => 'Temporarily outlines the reserved navbar area, remaining screen area, and onboarding card.',
+    ]);
+    $widget->add_responsive_control('rebooking_container_min_height', [
+        'label' => 'Container minimum height',
+        'type' => Controls_Manager::SLIDER,
+        'size_units' => ['px', 'vh'],
+        'range' => [
+            'px' => ['min' => 0, 'max' => 1600],
+            'vh' => ['min' => 0, 'max' => 150],
+        ],
+        'description' => 'Sets a minimum height while keeping the container at least as tall as the viewport area below the fixed navbar.',
+        'selectors' => [
+            $shell => '--es-hpr-container-min-height: {{SIZE}}{{UNIT}} !important; min-height: max(calc(100vh - var(--es-hpr-navbar-height)), {{SIZE}}{{UNIT}}) !important; min-height: max(calc(100dvh - var(--es-hpr-navbar-height)), {{SIZE}}{{UNIT}}) !important;',
+            $shellEditor => '--es-hpr-container-min-height: {{SIZE}}{{UNIT}} !important; min-height: max(calc(100vh - var(--es-hpr-navbar-height)), {{SIZE}}{{UNIT}}) !important; min-height: max(calc(100dvh - var(--es-hpr-navbar-height)), {{SIZE}}{{UNIT}}) !important;',
+        ],
+    ]);
+    $widget->add_responsive_control('rebooking_card_horizontal_alignment', [
+        'label' => 'Card horizontal alignment',
+        'type' => Controls_Manager::CHOOSE,
+        'options' => [
+            'flex-start' => ['title' => 'Left', 'icon' => 'eicon-h-align-left'],
+            'center' => ['title' => 'Center', 'icon' => 'eicon-h-align-center'],
+            'flex-end' => ['title' => 'Right', 'icon' => 'eicon-h-align-right'],
+        ],
+        'selectors' => [
+            $shell => 'justify-content: {{VALUE}} !important;',
+            $shellEditor => 'justify-content: {{VALUE}} !important;',
+        ],
+    ]);
+    $widget->add_responsive_control('rebooking_card_vertical_alignment', [
+        'label' => 'Card vertical alignment',
+        'type' => Controls_Manager::CHOOSE,
+        'options' => [
+            'flex-start' => ['title' => 'Top', 'icon' => 'eicon-v-align-top'],
+            'center' => ['title' => 'Middle', 'icon' => 'eicon-v-align-middle'],
+            'flex-end' => ['title' => 'Bottom', 'icon' => 'eicon-v-align-bottom'],
+        ],
+        'selectors' => [
+            $shell => 'align-items: {{VALUE}} !important;',
+            $shellEditor => 'align-items: {{VALUE}} !important;',
+        ],
+    ]);
 
     foreach ([
+        'card_margin' => ['Card margin', $card, 'margin'],
         'card_padding' => ['Card padding', '{{WRAPPER}} .es-hpr-body', 'padding'],
         'card_radius' => ['Card corner radius', $card, 'border-radius'],
         'button_padding' => ['Button padding', $buttons, 'padding'],

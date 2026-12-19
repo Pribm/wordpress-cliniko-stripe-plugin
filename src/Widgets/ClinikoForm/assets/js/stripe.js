@@ -15,6 +15,13 @@ function getStripe() {
   return stripeInstance;
 }
 
+// Allow the form to fetch Stripe.js before the payment step without mounting
+// an Element into the hidden payment panel.
+window.ClinikoPreloadStripe = function () {
+  if (typeof window.Stripe === "function") return Promise.resolve();
+  return loadClinikoFormScript("https://js.stripe.com/v3/");
+};
+
 /**
  * Initialize the card element and error container.
  */
@@ -70,20 +77,42 @@ async function initializeStripeElements() {
   let resolveReady;
   let rejectReady;
   const readyPromise = new Promise((resolve, reject) => {
-    resolveReady = resolve;
-    rejectReady = reject;
-  });
+    let readyState = "pending";
+    const timeout = window.setTimeout(() => {
+      if (readyState !== "pending") return;
+      readyState = "error";
+      mountPoint.setAttribute("aria-busy", "false");
+      setStatus("error", "The secure payment field took too long to load. Please try again.");
+      reject(new Error("Stripe card element did not become ready."));
+    }, 10000);
 
-  cardElement.on("ready", () => {
-    mountPoint.setAttribute("aria-busy", "false");
-    setStatus("ready");
-    resolveReady();
-  });
-  cardElement.on("loaderror", (event) => {
-    mountPoint.setAttribute("aria-busy", "true");
-    const message = event?.error?.message || "The secure payment field could not be loaded.";
-    setStatus("error", message);
-    rejectReady(new Error(message));
+    resolveReady = () => {
+      if (readyState !== "pending") return;
+      readyState = "ready";
+      window.clearTimeout(timeout);
+      resolve();
+    };
+    rejectReady = (error) => {
+      if (readyState !== "pending") return;
+      readyState = "error";
+      window.clearTimeout(timeout);
+      reject(error);
+    };
+    cardElement.on("ready", () => {
+      if (readyState !== "pending") return;
+      mountPoint.setAttribute("aria-busy", "false");
+      setStatus("ready");
+      resolveReady();
+    });
+    cardElement.on("loaderror", (event) => {
+      if (readyState !== "pending") return;
+      mountPoint.setAttribute("aria-busy", "false");
+      const stripeError = event?.error;
+      console.error("[Cliniko Stripe] Card Element failed to load:", stripeError || event);
+      const message = stripeError?.message || "The secure payment field could not be loaded.";
+      setStatus("error", message);
+      rejectReady(stripeError || new Error(message));
+    });
   });
   cardElement.mount(mountPoint);
 
@@ -173,8 +202,8 @@ async function mountStripe() {
     const { stripe, readyPromise } = await initializeStripeElements();
     handlePaymentAndFormSubmission(stripe);
 
-    // The ready event is the source of truth for the secure iframe. There is
-    // deliberately no timeout here.
+    // The ready event confirms the secure iframe is mounted. Fail clearly if
+    // Stripe never reports readiness instead of leaving the loading state up.
     await readyPromise;
     return true;
   } catch (err) {
@@ -189,6 +218,16 @@ async function mountStripe() {
     fallbackError.style.color = "#c62828";
     fallbackError.textContent = "Failed to initialize payment. Please reload the page.";
     const fallbackMount = document.getElementById("payment-element");
+    fallbackMount?.setAttribute("aria-busy", "false");
+    const fallbackStatus = fallbackMount?.parentElement?.querySelector(
+      "#payment-element-status, [data-es-stripe-status]"
+    );
+    if (fallbackStatus) {
+      fallbackStatus.hidden = false;
+      fallbackStatus.style.display = "flex";
+      fallbackStatus.replaceChildren();
+      fallbackStatus.textContent = "The secure payment field could not be loaded.";
+    }
     const fallbackShell = fallbackMount?.closest("#payment-element-shell");
     (fallbackShell || fallbackMount)?.after(fallbackError);
     return false;

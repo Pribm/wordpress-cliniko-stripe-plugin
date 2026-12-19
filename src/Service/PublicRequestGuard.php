@@ -2,6 +2,7 @@
 
 namespace App\Service;
 
+use App\Support\ClientIp;
 use WP_REST_Request;
 
 if (!defined('ABSPATH')) {
@@ -45,27 +46,69 @@ class PublicRequestGuard
         if (in_array(rtrim((string) $request->get_route(), '/'), ['/v1/send-patient-form', '/v1/tyrohealth/charge'], true)) {
             return $this->deny('This legacy operation has been retired. Use the verified booking-attempt flow.', 410);
         }
-        return $this->authorize($request, 'public-mutation', 40, 600, false);
+        return $this->authorize($request, 'public-mutation', 40, 600);
     }
 
     /**
-     * Attempt-bound mutations like charge/finalize/status.
+     * Booking creation. It has its own budget so price quotes cannot use it up.
+     * The limit is per IP and must leave room for patients who share one.
+     *
+     * @return bool|mixed
+     */
+    public function allowBookingPreflight(WP_REST_Request $request)
+    {
+        return $this->authorize($request, 'booking-preflight', 150, 600);
+    }
+
+    /**
+     * Return-pricing quotes, requested while the patient completes the form.
+     *
+     * @return bool|mixed
+     */
+    public function allowBookingQuote(WP_REST_Request $request)
+    {
+        return $this->authorize($request, 'booking-quote', 300, 600);
+    }
+
+    /**
+     * Charge, confirm, finalize and status requests for one booking attempt.
+     *
+     * The secret token identifies the booking, so valid requests are limited
+     * per attempt instead of per IP: other patients on the same network must
+     * not block a booking that is already being paid. Status polling is counted
+     * separately so it cannot block the finalize request.
      *
      * @return bool|mixed
      */
     public function allowAttemptMutation(WP_REST_Request $request)
     {
-        return $this->authorize($request, 'attempt-mutation', 80, 600, true);
+        if (!$this->isSameOriginOrMissing($request)) {
+            return $this->deny('Forbidden origin.');
+        }
+
+        $denied = $this->validateAttemptToken($request);
+        if ($denied !== null) {
+            return $this->consumeRateLimit('attempt-invalid', 80, 600) ? $denied : $this->tooManyRequests(600);
+        }
+
+        $attemptId = trim((string) $this->readRequestValue($request, ['attempt_id'], []));
+        $isStatus = str_ends_with(rtrim((string) $request->get_route(), '/'), '/booking-attempts/status');
+        $allowed = $isStatus
+            ? $this->consumeRateLimit('attempt-status', 600, 600, 'attempt:' . $attemptId)
+            : $this->consumeRateLimit('attempt-mutation', 80, 600, 'attempt:' . $attemptId);
+
+        return $allowed ? true : $this->tooManyRequests(600);
     }
 
     /**
-     * Slightly tighter budget for SDK token minting.
+     * Tyro SDK token minting. Every Tyro booking needs one, so this matches the
+     * booking creation budget.
      *
      * @return bool|mixed
      */
     public function allowSdkToken(WP_REST_Request $request)
     {
-        return $this->authorize($request, 'sdk-token', 15, 600, false);
+        return $this->authorize($request, 'sdk-token', 150, 600);
     }
 
     /**
@@ -75,7 +118,19 @@ class PublicRequestGuard
      */
     public function allowPublicRead(WP_REST_Request $request)
     {
-        return $this->authorize($request, 'public-read', 180, 600, false);
+        return $this->authorize($request, 'public-read', 600, 600);
+    }
+
+    /**
+     * Calendar reads are served from a five-minute snapshot for repeated keys,
+     * so give this read-only traffic its own higher per-IP budget. Cache misses
+     * still receive a finite ceiling to protect Cliniko from abusive queries.
+     *
+     * @return bool|mixed
+     */
+    public function allowAvailabilityRead(WP_REST_Request $request)
+    {
+        return $this->authorize($request, 'availability-read', 1200, 600);
     }
 
     /**
@@ -92,12 +147,29 @@ class PublicRequestGuard
 
         $route = rtrim((string) $request->get_route(), '/');
         if (substr($route, -23) === '/patient-access/request') {
-            if (!$this->consumeRateLimit('patient-access-request', 5, 600)) {
-                return $this->deny('Too many requests. Please wait a moment and try again.', 429);
+            // The IP budget covers patients sharing a network and mistyped addresses.
+            if (!$this->consumeRateLimit('patient-access-request', 60, 600)) {
+                return $this->tooManyRequests(600);
+            }
+
+            // The strict limit follows the recipient, so nobody can be flooded
+            // with codes or have theirs guessed through repeated challenges.
+            $email = $request->get_param('email');
+            $email = is_string($email) ? $this->patientAccessTokens->normalizeEmail($email) : '';
+            if ($email !== '' && !$this->consumeRateLimit('patient-access-email', 5, 600, 'email:' . hash_hmac('sha256', $email, self::secret()))) {
+                return $this->tooManyRequests(600, 'Several codes were already requested for this email address. Use the most recent one, or try again in %s.');
             }
         } elseif (substr($route, -22) === '/patient-access/verify') {
-            if (!$this->consumeRateLimit('patient-access-verify', 15, 600)) {
-                return $this->deny('Too many requests. Please wait a moment and try again.', 429);
+            if (!$this->consumeRateLimit('patient-access-verify', 150, 600)) {
+                return $this->tooManyRequests(600);
+            }
+
+            // Each challenge also locks after three wrong codes.
+            $challenge = $request->get_param('challenge_token');
+            if (is_string($challenge) && trim($challenge) !== ''
+                && !$this->consumeRateLimit('patient-access-challenge', 15, 600, 'challenge:' . trim($challenge))
+            ) {
+                return $this->tooManyRequests(600);
             }
         }
 
@@ -157,20 +229,24 @@ class PublicRequestGuard
     /**
      * @return bool|mixed
      */
-    private function authorize(WP_REST_Request $request, string $bucket, int $limit, int $windowSeconds, bool $requireAttemptToken)
+    private function authorize(WP_REST_Request $request, string $bucket, int $limit, int $windowSeconds)
     {
         if (!$this->isSameOriginOrMissing($request)) {
             return $this->deny('Forbidden origin.');
         }
 
         if (!$this->consumeRateLimit($bucket, $limit, $windowSeconds)) {
-            return $this->deny('Too many requests. Please wait a moment and try again.', 429);
+            return $this->tooManyRequests($windowSeconds);
         }
 
-        if (!$requireAttemptToken) {
-            return true;
-        }
+        return true;
+    }
 
+    /**
+     * @return mixed|null Null when the attempt token is valid; otherwise the denial.
+     */
+    private function validateAttemptToken(WP_REST_Request $request)
+    {
         $attemptId = trim((string) $this->readRequestValue($request, ['attempt_id'], []));
         $attemptToken = trim((string) $this->readRequestValue(
             $request,
@@ -189,7 +265,7 @@ class PublicRequestGuard
             return $this->deny('Invalid booking attempt token.');
         }
 
-        return true;
+        return null;
     }
 
     private function isSameOriginOrMissing(WP_REST_Request $request): bool
@@ -212,9 +288,25 @@ class PublicRequestGuard
         return hash_equals(self::siteOrigin(), self::normalizeOrigin($url));
     }
 
-    private function consumeRateLimit(string $bucket, int $limit, int $windowSeconds): bool
+    /**
+     * Fixed window: the key changes each window, so continued traffic cannot
+     * keep extending an exhausted budget.
+     */
+    private function consumeRateLimit(string $bucket, int $limit, int $windowSeconds, ?string $identity = null): bool
     {
-        $clientKey = hash('sha256', $bucket . '|' . $this->clientFingerprint());
+        // Same rule as ApiRateLimiter: local testing all comes from one address.
+        // The environment type must never be local/development on a live site.
+        if (function_exists('wp_get_environment_type') && in_array(wp_get_environment_type(), ['local', 'development'], true)) {
+            return true;
+        }
+
+        if (function_exists('apply_filters')) {
+            $filtered = apply_filters('cliniko_public_rate_limit', $limit, $bucket);
+            $limit = is_numeric($filtered) ? max(1, (int) $filtered) : $limit;
+        }
+
+        $window = intdiv(time(), $windowSeconds);
+        $clientKey = hash('sha256', $bucket . '|' . ($identity ?? ClientIp::rateLimitKey()) . '|' . $window);
         $storageKey = 'cliniko_guard_' . substr($clientKey, 0, 40);
         $current = $this->getRateLimitValue($storageKey);
         $count = is_int($current) ? $current : (int) $current;
@@ -278,18 +370,6 @@ class PublicRequestGuard
         return $_SERVER[$serverKey] ?? null;
     }
 
-    private function clientFingerprint(): string
-    {
-        $ip = $_SERVER['REMOTE_ADDR'] ?? 'unknown';
-
-        if (is_string($ip) && strpos($ip, ',') !== false) {
-            $parts = explode(',', $ip);
-            $ip = trim($parts[0]);
-        }
-
-        return strtolower((string) $ip);
-    }
-
     /**
      * @return mixed
      */
@@ -312,6 +392,20 @@ class PublicRequestGuard
         if (function_exists('update_option')) {
             update_option($key, $value, false);
         }
+    }
+
+    /**
+     * @return bool|mixed
+     */
+    private function tooManyRequests(int $windowSeconds, string $message = 'Too many requests. Please try again in %s.')
+    {
+        $retryAfter = $windowSeconds - time() % $windowSeconds;
+        if (!headers_sent()) {
+            header('Retry-After: ' . $retryAfter);
+        }
+
+        $minutes = (int) ceil($retryAfter / 60);
+        return $this->deny(sprintf($message, $minutes === 1 ? '1 minute' : $minutes . ' minutes'), 429);
     }
 
     /**
