@@ -408,8 +408,20 @@ namespace App\Service {
         /** @var array<int,array<string,mixed>> */
         public static $charges = [];
 
+        /** @var object|null */
+        public static $paymentIntent;
+
+        /** @var array<int,string> */
+        public static $retrievedPaymentIntentIds = [];
+
         /** @var array<int,array<string,mixed>> */
         public static $refunds = [];
+
+        public function retrievePaymentIntent(string $paymentIntentId): object
+        {
+            self::$retrievedPaymentIntentIds[] = $paymentIntentId;
+            return self::$paymentIntent ?? (object) [];
+        }
 
         /**
          * @param array<string,mixed> $metadata
@@ -599,6 +611,8 @@ namespace {
         NotificationService::$successCalls = [];
         NotificationService::$failureCalls = [];
         StripeService::$charges = [];
+        StripeService::$paymentIntent = null;
+        StripeService::$retrievedPaymentIntentIds = [];
         StripeService::$refunds = [];
     }
 
@@ -679,24 +693,15 @@ namespace {
         assert_same('requested_by_customer', $refund['reason'], 'Refund reason mismatch');
     }
 
-    function test_booking_attempt_charge_stripe_strips_sensitive_metadata_before_charge(): void
+    function test_booking_attempt_charge_stripe_verifies_payment_intent_before_recording_payment(): void
     {
         $store = new BookingAttemptStore();
         $attempt = $store->create([
             'status' => 'preflighted',
             'amount' => 12500,
             'currency' => 'aud',
-            'patient' => [
-                'first_name' => 'John',
-                'last_name' => 'Doe',
-                'email' => 'john@example.com',
-                'medicare' => '1234 56789 0',
-                'medicare_reference_number' => '1',
-                'medicare_mode' => true,
-                'medicare_provider' => 'Provider',
-                'health_identifier_number' => '1234567890',
-                'custom_fields' => ['sections' => [['name' => 'Clinical', 'fields' => []]]],
-            ],
+            'stripe_payment_intent_id' => 'pi_test_123',
+            'stripe_customer_id' => 'cus_test_123',
             'patient_form_id' => 'pf_1',
             'module_id' => 'module_1',
             'appointment_label' => 'Consult',
@@ -712,23 +717,31 @@ namespace {
             ],
         ]);
 
+        StripeService::$paymentIntent = (object) [
+            'id' => 'pi_test_123',
+            'amount' => 12500,
+            'amount_received' => 12500,
+            'currency' => 'aud',
+            'customer' => 'cus_test_123',
+            'metadata' => (object) ['booking_attempt_id' => (string) $attempt['attempt_id']],
+            'status' => 'succeeded',
+            'latest_charge' => (object) [
+                'id' => 'ch_verified_123',
+                'receipt_url' => 'https://stripe.test/receipt',
+                'payment_method_details' => (object) [
+                    'card' => (object) ['last4' => '4242', 'brand' => 'visa'],
+                ],
+            ],
+        ];
+
         $service = new BookingAttemptService($store);
-        $result = $service->chargeStripe((string) $attempt['attempt_id'], 'tok_test_123');
+        $result = $service->chargeStripe((string) $attempt['attempt_id']);
 
         assert_same(true, $result['ok'], 'Charge should succeed');
-        assert_same(1, count(StripeService::$charges), 'Expected one Stripe charge call');
-
-        $metadata = StripeService::$charges[0]['metadata'] ?? [];
-        assert_true(is_array($metadata), 'Captured metadata should be an array');
-        assert_true(!array_key_exists('medicare', $metadata), 'Medicare should not be sent to Stripe metadata');
-        assert_true(!array_key_exists('medicare_reference_number', $metadata), 'Medicare reference should not be sent to Stripe metadata');
-        assert_true(!array_key_exists('medicare_mode', $metadata), 'Medicare mode should not be sent to Stripe metadata');
-        assert_true(!array_key_exists('medicare_provider', $metadata), 'Medicare provider should not be sent to Stripe metadata');
-        assert_true(!array_key_exists('health_identifier_number', $metadata), 'HIN should not be sent to Stripe metadata');
-        assert_true(!array_key_exists('custom_fields', $metadata), 'Custom fields should not be sent to Stripe metadata');
-        assert_same((string) $attempt['attempt_id'], $metadata['booking_attempt_id'] ?? null, 'Booking attempt id should still be present');
-        assert_same('pf_1', $metadata['patient_form_id'] ?? null, 'Patient form id should still be present');
-        assert_same('module_1', $metadata['module_id'] ?? null, 'Module id should still be present');
+        assert_same(['pi_test_123'], StripeService::$retrievedPaymentIntentIds, 'Expected the saved PaymentIntent to be retrieved');
+        assert_same(0, count(StripeService::$charges), 'The active flow must not create a legacy token charge');
+        assert_same('pi_test_123', $result['payment']['payment_intent_id'] ?? null, 'PaymentIntent reference should be retained');
+        assert_same('ch_verified_123', $result['payment']['reference'] ?? null, 'Verified Charge should be recorded');
     }
 
     function test_worker_patient_form_failure_is_not_reported_as_success(): void
@@ -810,7 +823,7 @@ namespace {
     $tests = [
         'worker_free_success_path_sends_success_notification' => 'test_worker_free_success_path_sends_success_notification',
         'worker_paid_failure_triggers_refund_and_failure_notification' => 'test_worker_paid_failure_triggers_refund_and_failure_notification',
-        'booking_attempt_charge_stripe_strips_sensitive_metadata_before_charge' => 'test_booking_attempt_charge_stripe_strips_sensitive_metadata_before_charge',
+        'booking_attempt_charge_stripe_verifies_payment_intent_before_recording_payment' => 'test_booking_attempt_charge_stripe_verifies_payment_intent_before_recording_payment',
         'worker_patient_form_failure_is_not_reported_as_success' => 'test_worker_patient_form_failure_is_not_reported_as_success',
         'worker_mutex_prevents_duplicate_processing_for_same_lock_source' => 'test_worker_mutex_prevents_duplicate_processing_for_same_lock_source',
     ];
