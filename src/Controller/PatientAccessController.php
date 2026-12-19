@@ -162,6 +162,27 @@ class PatientAccessController
         ], 200);
     }
 
+    public function rebookingPrefill(WP_REST_Request $request): WP_REST_Response
+    {
+        $claims = $this->tokens->validateRebookingAccess($this->readToken($request));
+        if ($claims === null) {
+            return $this->verificationResponse([
+                'ok' => false, 'status' => 403,
+                'message' => 'This booking link has expired. Request a new code or continue with this booking.',
+            ]);
+        }
+
+        $prefill = $this->service->getRebookingPrefill($claims, (int) $request->get_param('page_id'));
+        if ($prefill === null) {
+            return $this->verificationResponse([
+                'ok' => false, 'status' => 404,
+                'message' => 'We could not open this saved booking. Request a new code or continue with this booking.',
+            ]);
+        }
+
+        return $this->verificationResponse(['ok' => true, 'status' => 200, 'data' => $prefill]);
+    }
+
     /**
      * @return array<string,mixed>|null
      */

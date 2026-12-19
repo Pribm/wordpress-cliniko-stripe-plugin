@@ -139,6 +139,17 @@ class NotificationService
      *
      * @return bool true on success, false otherwise
      */
+    /** Sends a complete HTML email that already carries its own layout. */
+    public function sendHtmlEmail(string $toEmail, string $subject, string $html): bool
+    {
+        if ($toEmail === '') {
+            error_log('[NotificationService] HTML email: missing recipient.');
+            return false;
+        }
+
+        return wp_mail($toEmail, $subject, $html, ['Content-Type: text/html; charset=UTF-8']);
+    }
+
     public function sendGenericEmail(string $toEmail, string $subject, string $message, string $type = 'success'): bool
     {
         if (empty($toEmail)) {

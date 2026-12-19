@@ -693,7 +693,7 @@
             },
           });
           if (confirmation.error) throw new Error(confirmation.error.message);
-          if (confirmation.paymentIntent?.status !== "succeeded") throw new Error("Payment could not be confirmed. Please try again.");
+          if (!["requires_capture", "succeeded"].includes(confirmation.paymentIntent?.status)) throw new Error("Payment could not be confirmed. Please try again.");
           const charged = await post(config.charge_url, { attempt_id: attemptId }, attemptToken);
           if (!charged.response.ok || !charged.result.ok) throw new Error(charged.result.detail || charged.result.message || "Payment failed.");
           payment = charged.result.payment || payment;
@@ -715,7 +715,7 @@
           window.location.assign(config.failure_redirect_url);
           return;
         }
-        message(form, config.failure_message || "We could not complete your booking. Please try again.", true);
+        message(form, error?.message || config.failure_message || "We could not complete your booking. Please try again.", true);
       }
     });
   });

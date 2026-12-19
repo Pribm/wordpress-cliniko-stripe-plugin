@@ -57,6 +57,9 @@ class StripeService
             'customer' => (string) $customer->id,
             'description' => $description,
             'payment_method_types' => ['card'],
+            // Authorize first. BookingAttemptService captures only after the
+            // final live availability check and Cliniko appointment creation.
+            'capture_method' => 'manual',
             'metadata' => $this->normalizeMetadata($metadata),
         ];
 
@@ -83,7 +86,15 @@ class StripeService
 
     public function cancelPaymentIntent(string $paymentIntentId): PaymentIntent
     {
-        return PaymentIntent::cancel($paymentIntentId);
+        $intent = PaymentIntent::retrieve($paymentIntentId);
+        return $intent->cancel();
+    }
+
+    public function capturePaymentIntent(string $paymentIntentId, string $idempotencyKey = ''): PaymentIntent
+    {
+        $options = $idempotencyKey !== '' ? ['idempotency_key' => $idempotencyKey] : [];
+        $intent = PaymentIntent::retrieve($paymentIntentId);
+        return $intent->capture([], $options);
     }
 
     public function retrieveCharge(string $chargeId): Charge

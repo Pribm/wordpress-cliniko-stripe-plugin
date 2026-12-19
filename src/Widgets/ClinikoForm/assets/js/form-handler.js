@@ -1955,18 +1955,21 @@ function initHeadlessPaymentWatcher() {
   let wasVisible = false;
   const maybeInit = async () => {
     const visible = isVisible(paymentForm);
-    if (!hasReturnPolicy) {
-      if (visible && isStripeSelected()) safeInitStripe();
-      return;
-    }
     if (!visible) {
       wasVisible = false;
       return;
     }
     if (wasVisible) return;
     wasVisible = true;
+    if (!hasReturnPolicy) {
+      if (isStripeSelected()) safeInitStripe();
+      return;
+    }
     if (paymentForm.dataset.returnPolicyQuoteReady === "1") {
       delete paymentForm.dataset.returnPolicyQuoteReady;
+      if (isVisible(paymentForm) && isStripeSelected()) {
+        await safeInitStripe();
+      }
       return;
     }
     await refreshQuote(false);
@@ -1975,11 +1978,11 @@ function initHeadlessPaymentWatcher() {
 
   maybeInit();
   window.addEventListener("load", () => maybeInit());
+  const observer = new MutationObserver(maybeInit);
+  for (let element = paymentForm; element; element = element.parentElement) {
+    observer.observe(element, { attributes: true, attributeFilter: ["style", "class", "hidden"] });
+  }
   if (hasReturnPolicy) {
-    const observer = new MutationObserver(maybeInit);
-    for (let element = paymentForm; element; element = element.parentElement) {
-      observer.observe(element, { attributes: true, attributeFilter: ["style", "class", "hidden"] });
-    }
     document.addEventListener("change", () => {
       if (isVisible(paymentForm)) refreshQuote(false);
     });
@@ -2573,6 +2576,7 @@ function buildHistoryRequestPayload(email, requestId = "") {
     email: String(email || "").trim(),
     appointment_type_id: getPatientHistoryAppointmentTypeId(),
     return_url: getPatientHistoryReturnUrl(),
+    page_id: Number(getPatientHistoryAccessConfig()?.page_id) || 0,
   };
 
   const normalizedRequestId = String(requestId || "").trim();
@@ -2976,7 +2980,26 @@ async function requestPatientHistoryCode(email, requestId = "") {
   return requestPatientHistoryLink(email, requestId);
 }
 
-async function verifyPatientHistoryCode(email, code, challengeToken = "") {
+function requestRebookingCode(email, pageId = 0) {
+  // The page selects its email wording; the server reads that wording from the saved page.
+  return postJsonExpectJson(getPatientHistoryAccessConfig().request_url, {
+    email,
+    flow: "rebooking",
+    page_id: Number(pageId) || 0,
+  });
+}
+
+async function loadRebookingPrefill(token, pageId) {
+  const url = new URL(getPatientHistoryAccessConfig().rebooking_prefill_url, window.location.origin);
+  url.searchParams.set("page_id", String(pageId));
+  const response = await fetch(url, {
+    credentials: "same-origin",
+    headers: buildPatientHistoryHeaders(token),
+  });
+  return { response, result: await response.json().catch(() => ({})) };
+}
+
+async function verifyPatientHistoryCode(email, code, challengeToken = "", identity = null) {
   const verifyUrl = String(getPatientHistoryAccessConfig()?.verify_url || "").trim();
   if (!verifyUrl) {
     throw new Error("Patient history verify endpoint is not configured.");
@@ -2984,7 +3007,10 @@ async function verifyPatientHistoryCode(email, code, challengeToken = "") {
 
   return postJsonExpectJson(
     verifyUrl,
-    buildHistoryVerifyPayload(email, code, challengeToken || getPatientHistoryChallengeToken())
+    {
+      ...buildHistoryVerifyPayload(email, code, challengeToken || getPatientHistoryChallengeToken()),
+      ...(identity ? { identity } : {}),
+    }
   );
 }
 
@@ -3816,10 +3842,12 @@ function initPatientHistoryAccess() {
     getChallengeToken: () => getPatientHistoryChallengeToken(),
     setChallengeToken: (token) => setPatientHistoryChallengeToken(token),
     requestCode: (email, requestId = "") => requestPatientHistoryCode(email, requestId),
+    requestRebookingCode,
+    loadRebookingPrefill,
     requestLink: (email, requestId = "") => requestPatientHistoryCode(email, requestId),
-    verifyCode: (email, code, challengeToken = "") => {
+    verifyCode: (email, code, challengeToken = "", identity = null) => {
       if (challengeToken) setPatientHistoryChallengeToken(challengeToken);
-      return verifyPatientHistoryCode(email, code, challengeToken);
+      return verifyPatientHistoryCode(email, code, challengeToken, identity);
     },
     loadLatest: (token = "") => {
       if (token) setPatientHistoryToken(token);
@@ -3972,10 +4000,6 @@ async function initAvailableTimesPicker() {
   const frontendCacheTtlMs = {
     practitioners: 5 * 60 * 1000,
   };
-  // Completed calendar responses are retained only when they were explicitly
-  // prefetched, then consumed once by the visible month render. Network and
-  // HTTP caches remain disabled for every calendar request.
-  const calendarPreloaded = new Map();
   let calendarRequestSeq = 0;
   let dayRequestSeq = 0;
 
@@ -4135,75 +4159,31 @@ async function fetchJson(url, fallbackMessage) {
     practitionerSelectWrap.classList.remove("is-hidden");
   }
 
-  async function fetchCalendarPayload(practitioner, monthKey = null, options = {}) {
+  async function fetchCalendarPayload(practitioner, monthKey = null) {
     const typeId = appointmentTypeId;
     if (!calendarEndpoint || !typeId) {
       throw new Error("Calendar endpoint not configured.");
     }
     const month = monthKey || currentMonthKey || "";
     const cacheKey = `cliniko:calendar:${typeId}:${practitioner || ""}:${month}`;
-    const consumePreload = options.consume !== false;
-
-    if (!options.forceFresh && calendarPreloaded.has(cacheKey)) {
-      const preloaded = calendarPreloaded.get(cacheKey);
-      if (consumePreload) calendarPreloaded.delete(cacheKey);
-      return preloaded;
-    }
-
-    const pending = frontendCache.pending.get(cacheKey);
-    if (pending) {
-      const pendingPayload = await pending;
-      if (consumePreload) calendarPreloaded.delete(cacheKey);
-      return pendingPayload;
-    }
-
-    if (options.forceFresh) calendarPreloaded.delete(cacheKey);
-
     return withPendingCalendarRequest(frontendCache, cacheKey, async () => {
       const url = new URL(calendarEndpoint, window.location.origin);
       url.searchParams.set("appointment_type_id", typeId);
       if (practitioner) url.searchParams.set("practitioner_id", practitioner);
       if (month) url.searchParams.set("month", month);
       url.searchParams.set("_ts", String(Date.now()));
-      const payload = await fetchFreshCalendarJson(url.toString(), "Failed to load calendar.");
-      if (options.preload) calendarPreloaded.set(cacheKey, payload);
-      return payload;
+      return fetchFreshCalendarJson(url.toString(), "Failed to load calendar.");
     });
   }
 
-  async function prefetchCalendarMonth(practitioner, monthKey) {
-    if (!practitioner || !monthKey) return false;
-    try {
-      await fetchCalendarPayload(practitioner, monthKey, {
-        consume: false,
-        preload: true,
-      });
-      return true;
-    } catch (_) {
-      return false;
-    }
-  }
-
-  async function prefetchCalendarWindow(practitioner, baseMonthKey) {
-    const base = baseMonthKey || currentMonthKey || getMonthKeyFromDate(new Date());
-    if (!practitioner || !base) return false;
-    const next = shiftMonthKey(base, 1);
-    const tasks = [prefetchCalendarMonth(practitioner, base)];
-    if (next) tasks.push(prefetchCalendarMonth(practitioner, next));
-    await Promise.allSettled(tasks);
-    return true;
-  }
-
-  async function refreshCalendar(practitioner, monthKey = null, options = {}) {
+  async function refreshCalendar(practitioner, monthKey = null) {
     if (!calendarGrid) return;
     const requestSeq = ++calendarRequestSeq;
 
     calendarGrid.classList.add("is-loading");
     calendarGrid.setAttribute("aria-busy", "true");
     try {
-      const payload = await fetchCalendarPayload(practitioner, monthKey, {
-        forceFresh: options.forceFresh === true,
-      });
+      const payload = await fetchCalendarPayload(practitioner, monthKey);
 
       if (requestSeq !== calendarRequestSeq) {
         return;
@@ -4231,11 +4211,6 @@ async function fetchJson(url, fallbackMessage) {
         setStatus("Select a day to view times.");
       }
 
-      const direction = Number(options.prefetchDirection) < 0 ? -1 : 1;
-      const lookAheadMonth = shiftMonthKey(currentMonthKey, direction);
-      if (lookAheadMonth) {
-        void prefetchCalendarMonth(practitioner, lookAheadMonth);
-      }
     } finally {
       if (requestSeq === calendarRequestSeq) {
         calendarGrid.classList.remove("is-loading");
@@ -4533,11 +4508,7 @@ async function fetchJson(url, fallbackMessage) {
 
         if (calendarReady) {
           try {
-            calendarPreloaded.clear();
-            await refreshCalendar(selected, currentMonthKey, {
-              forceFresh: true,
-              prefetchDirection: 1,
-            });
+            await refreshCalendar(selected, currentMonthKey);
           } catch (e) {
             setStatus(e?.message || "Failed to load calendar.", true);
           }
@@ -4549,13 +4520,7 @@ async function fetchJson(url, fallbackMessage) {
   async function initializeCalendarState() {
     if (calendarReady && calendarEndpoint && practitionerSelect) {
       try {
-        // Start both requests immediately. The visible month can render as
-        // soon as its response arrives while the next month continues in the
-        // background.
-        void prefetchCalendarWindow(practitionerId, currentMonthKey);
-        await refreshCalendar(practitionerId, currentMonthKey, {
-          prefetchDirection: 1,
-        });
+        await refreshCalendar(practitionerId, currentMonthKey);
       } catch (e) {
         setStatus(e?.message || "Failed to load calendar.", true);
       }
@@ -4595,7 +4560,6 @@ async function fetchJson(url, fallbackMessage) {
       calendarRequestSeq++;
       dayRequestSeq++;
       timesCache.clear();
-      calendarPreloaded.clear();
       if (typeChanged) {
         practitionerId = "";
         formEl.dataset.practitionerId = "";
@@ -4650,9 +4614,7 @@ async function fetchJson(url, fallbackMessage) {
         resetSelectedTime();
         clearDayTimes();
         try {
-          await refreshCalendar(practitionerId, targetKey, {
-            prefetchDirection: -1,
-          });
+          await refreshCalendar(practitionerId, targetKey);
         } catch (e) {
           setStatus(e?.message || "Failed to load calendar.", true);
         }
@@ -4669,9 +4631,7 @@ async function fetchJson(url, fallbackMessage) {
         resetSelectedTime();
         clearDayTimes();
         try {
-          await refreshCalendar(practitionerId, targetKey, {
-            prefetchDirection: 1,
-          });
+          await refreshCalendar(practitionerId, targetKey);
         } catch (e) {
           setStatus(e?.message || "Failed to load calendar.", true);
         }
@@ -5727,7 +5687,14 @@ async function handleNextStep() {
       !isClinikoForm
     ) {
       stripeInitStarted = true;
-      await safeInitStripe();
+      // Fetch Stripe.js while the patient finishes the last form step, but do
+      // not mount its iframe into the still-hidden payment panel. Stripe
+      // Elements needs a visible mount point to reliably report `ready`.
+      if (typeof window.ClinikoPreloadStripe === "function") {
+        window.ClinikoPreloadStripe().catch((error) => {
+          console.warn("Stripe.js preload failed; it will retry when payment opens.", error);
+        });
+      }
     }
 
     window.currentStep++;
@@ -5739,8 +5706,9 @@ async function handleNextStep() {
 }
 
 async function safeInitStripe() {
+  // Elementor uses a disabled mock payment panel without a Stripe mount point.
+  if (formHandlerData?.is_elementor_editor) return false;
   if (!isStripeSelected()) return;     // ✅ hard stop
-  if (typeof Stripe === "undefined") return;
   if (typeof initStripe !== "function") return;
 
   try {
@@ -5828,7 +5796,48 @@ async function showStripePaymentForm() {
 }
 
 
-function showToast(message, type = "error") {
+const clinikoFormScriptLoads = new Map();
+
+function loadClinikoFormScript(url) {
+  const pending = clinikoFormScriptLoads.get(url);
+  if (pending) return pending;
+
+  const script = document.createElement("script");
+  script.src = url;
+  const loading = new Promise((resolve, reject) => {
+    script.onload = resolve;
+    script.onerror = () => {
+      script.remove();
+      clinikoFormScriptLoads.delete(url);
+      reject(new Error("A form script could not be loaded."));
+    };
+  });
+  clinikoFormScriptLoads.set(url, loading);
+  document.head.appendChild(script);
+  return loading;
+}
+
+async function showToast(message, type = "error") {
+  if (typeof window.Toastify !== "function") {
+    if (!document.getElementById("cliniko-toastify-css")) {
+      const style = document.createElement("link");
+      style.id = "cliniko-toastify-css";
+      style.rel = "stylesheet";
+      style.href = "https://cdn.jsdelivr.net/npm/toastify-js/src/toastify.min.css";
+      document.head.appendChild(style);
+    }
+    try {
+      await loadClinikoFormScript("https://cdn.jsdelivr.net/npm/toastify-js");
+    } catch (_) {
+      window.alert(message);
+      return;
+    }
+  }
+
+  if (typeof window.Toastify !== "function") {
+    window.alert(message);
+    return;
+  }
   const isSuccess = type === "success";
 
   const icon = isSuccess
@@ -5843,7 +5852,7 @@ function showToast(message, type = "error") {
   const borderColor = isSuccess ? "#c8e6c9" : "#eee";
   const textColor = isSuccess ? "#2e7d32" : "#333";
 
-  Toastify({
+  window.Toastify({
     text: `
       <div style="
         display: flex;
@@ -6342,7 +6351,7 @@ function startAttemptStatusPolling(attemptId, attemptToken, onUpdate) {
     }
 
     if (!stopped) {
-      timerId = window.setTimeout(poll, 500);
+      timerId = window.setTimeout(poll, 2000);
     }
   };
 
@@ -6664,7 +6673,7 @@ async function submitBookingForm(
         handleChargeErrors({ message: confirmation.error.message }, errorEl);
         return;
       }
-      if (confirmation?.paymentIntent?.status !== "succeeded") {
+      if (!["requires_capture", "succeeded"].includes(confirmation?.paymentIntent?.status)) {
         handleChargeErrors({ message: "Payment could not be confirmed. Please try again." }, errorEl);
         return;
       }
@@ -6758,6 +6767,10 @@ async function submitBookingForm(
       handleChargeErrors(finalizeResult, errorEl);
       return;
     }
+
+    // Stripe is captured by the server only after Cliniko confirms the slot.
+    // Use the finalized payment record for the receipt and redirect reference.
+    paymentResult = finalizeResult?.result?.payment || paymentResult;
 
     updatePaymentLoader(
       "Appointment confirmed.",

@@ -3,7 +3,7 @@
 use App\Admin\Modules\Settings\Credentials;
 use App\Model\AppointmentType;
 use App\Exception\ApiException;
-use App\Model\PatientFormTemplate;
+use App\Service\BookingFormTemplateCache;
 
 if (!defined('ABSPATH')) exit;
 
@@ -63,7 +63,7 @@ if (empty($form_template_id)) {
 
 try {
   if (!$sections_loaded) {
-    $template = PatientFormTemplate::find($form_template_id, cliniko_client(true, $cliniko_cache_ttl));
+    $template = BookingFormTemplateCache::find((string) $form_template_id);
     $sections = $template ? $template->getSections() : [];
     $sections_loaded = true;
   } else {

@@ -2,6 +2,8 @@
 
 namespace App\Service\Api;
 
+use App\Support\ClientIp;
+
 if (!defined('ABSPATH')) exit;
 
 final class ApiRateLimiter
@@ -29,9 +31,8 @@ final class ApiRateLimiter
 
     public static function remoteAddress(): string
     {
-        // CDN/proxy deployments must overwrite REMOTE_ADDR at the server layer.
-        // Never trust request-supplied forwarded headers or User-Agent for limits.
-        $ip = (string) ($_SERVER['REMOTE_ADDR'] ?? 'unknown');
-        return filter_var($ip, FILTER_VALIDATE_IP) ? $ip : 'unknown';
+        // Forwarded headers count only when sent by a configured trusted proxy.
+        // IPv6 is limited per /64 network.
+        return ClientIp::rateLimitKey();
     }
 }

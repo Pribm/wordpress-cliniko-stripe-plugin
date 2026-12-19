@@ -11,7 +11,11 @@ class PatientAccessTokenService
     public const ACCESS_TOKEN_TTL = 900;
     public const CHALLENGE_TOKEN_TTL = 600;
     public const MAX_CHALLENGE_FAILURES = 3;
+    private const CHALLENGE_PADDING = 1024;
+    public const MAX_IDENTITY_FAILURES = 10;
+    public const IDENTITY_FAILURE_WINDOW = 3600;
     public const HASH_FRAGMENT_KEY = 'es_patient_access_token';
+    public const REBOOKING_FRAGMENT_KEY = 'es_rebooking_token';
     public const QUERY_PARAM_KEY = 'patient_access_token';
 
     /**
@@ -43,10 +47,17 @@ class PatientAccessTokenService
         string $email,
         string $appointmentTypeId = '',
         array $patientIds = [],
-        array $latestContext = []
+        array $latestContext = [],
+        bool $rebooking = false,
+        bool $decoy = false
     ): array
     {
         $code = $this->randomNumericCode();
+        if ($rebooking) {
+            // Cliniko IDs are int64 strings. Keep the browser's challenge length independent of whether an email matches.
+            $patientId = (string) ($patientIds[0] ?? '');
+            $patientIds = [str_pad(ctype_digit($patientId) ? $patientId : '0', 20, '0', STR_PAD_LEFT)];
+        }
         $token = $this->issueScopedPayload(
             $email,
             $appointmentTypeId,
@@ -54,7 +65,9 @@ class PatientAccessTokenService
             $latestContext,
             'patient-access-code',
             self::CHALLENGE_TOKEN_TTL,
-            ['code' => $code]
+            // A decoy is returned when nothing matched, so the reply does not reveal
+            // whether the email belongs to a patient. verifyChallenge() rejects it.
+            $rebooking ? ['code' => $code, 'rebooking' => true] : ['code' => $code, 'decoy' => $decoy]
         );
 
         return [
@@ -62,6 +75,31 @@ class PatientAccessTokenService
             'code' => $code,
             'expires_in' => self::CHALLENGE_TOKEN_TTL,
         ];
+    }
+
+    public function issueRebookingAccess(
+        string $email,
+        string $patientId,
+        string $bookingId,
+        string $appointmentTypeId,
+        int $pageId
+    ): string {
+        return $this->issueScopedPayload(
+            $email,
+            $appointmentTypeId,
+            [$patientId],
+            ['booking_id' => $bookingId],
+            'patient-rebooking',
+            self::ACCESS_TOKEN_TTL,
+            ['page_id' => $pageId]
+        );
+    }
+
+    /** @return array<string,mixed>|null */
+    public function validateRebookingAccess(string $token): ?array
+    {
+        $payload = $this->decryptPayload($token);
+        return is_array($payload) ? $this->normalizeValidatedPayload($payload, 'patient-rebooking', false) : null;
     }
 
     /**
@@ -97,22 +135,7 @@ class PatientAccessTokenService
     {
         $payload = $this->decryptPayload($token);
         if (!is_array($payload)) {
-            [$payloadJson, $signature] = $this->splitSignedToken($token);
-            if ($payloadJson === null || $signature === null) {
-                return null;
-            }
-
-            $expected = hash_hmac('sha256', $payloadJson, $this->secret());
-            if (!hash_equals($expected, $signature)) {
-                return null;
-            }
-
-            $decoded = json_decode($payloadJson, true);
-            if (!is_array($decoded)) {
-                return null;
-            }
-
-            $payload = $decoded;
+            return null;
         }
 
         return $this->normalizeValidatedPayload($payload, 'patient-access', false);
@@ -174,7 +197,10 @@ class PatientAccessTokenService
             return null;
         }
 
-        if ($this->challengeFailureCount($challengeToken) >= self::MAX_CHALLENGE_FAILURES) {
+        // Count failures per issued challenge. The token text is not a safe key:
+        // it was possible to respell it and start a new count.
+        $failureKey = $this->challengeFailureStorageKey($payload);
+        if ($this->challengeFailureCount($failureKey) >= self::MAX_CHALLENGE_FAILURES) {
             return null;
         }
 
@@ -187,25 +213,49 @@ class PatientAccessTokenService
             || !preg_match('/^\d{6}$/', $normalizedCode)
             || !hash_equals((string) $payload['code'], $normalizedCode)
         ) {
-            $this->recordChallengeFailure($challengeToken, (int) ($payload['exp'] ?? 0));
+            $this->recordChallengeFailure($failureKey, (int) ($payload['exp'] ?? 0));
             return null;
         }
 
-        $this->clearChallengeFailures($challengeToken);
+        $this->clearChallengeFailures($failureKey);
 
-        return $payload;
+        return ($payload['decoy'] ?? false) === true ? null : $payload;
     }
 
-    private function challengeFailureCount(string $challengeToken): int
+    /**
+     * Counted per email, not per code, so requesting new codes does not allow
+     * more guesses at the other patients who share the address.
+     */
+    public function identityLocked(string $email): bool
+    {
+        return function_exists('get_transient')
+            && (int) get_transient($this->identityFailureStorageKey($email)) >= self::MAX_IDENTITY_FAILURES;
+    }
+
+    public function recordIdentityFailure(string $email): void
+    {
+        if (function_exists('get_transient') && function_exists('set_transient')) {
+            $key = $this->identityFailureStorageKey($email);
+            set_transient($key, (int) get_transient($key) + 1, self::IDENTITY_FAILURE_WINDOW);
+        }
+    }
+
+    private function identityFailureStorageKey(string $email): string
+    {
+        $hash = hash_hmac('sha256', $this->normalizeEmail($email), $this->secret());
+        return 'cliniko_patient_identity_fail_' . substr($hash, 0, 32);
+    }
+
+    private function challengeFailureCount(string $failureKey): int
     {
         if (!function_exists('get_transient')) {
             return 0;
         }
 
-        return max(0, (int) get_transient($this->challengeFailureStorageKey($challengeToken)));
+        return max(0, (int) get_transient($failureKey));
     }
 
-    private function recordChallengeFailure(string $challengeToken, int $expiresAt): void
+    private function recordChallengeFailure(string $failureKey, int $expiresAt): void
     {
         if (!function_exists('set_transient')) {
             return;
@@ -213,22 +263,24 @@ class PatientAccessTokenService
 
         $count = min(
             self::MAX_CHALLENGE_FAILURES,
-            $this->challengeFailureCount($challengeToken) + 1
+            $this->challengeFailureCount($failureKey) + 1
         );
         $ttl = max(1, $expiresAt - time());
-        set_transient($this->challengeFailureStorageKey($challengeToken), $count, $ttl);
+        set_transient($failureKey, $count, $ttl);
     }
 
-    private function clearChallengeFailures(string $challengeToken): void
+    private function clearChallengeFailures(string $failureKey): void
     {
         if (function_exists('delete_transient')) {
-            delete_transient($this->challengeFailureStorageKey($challengeToken));
+            delete_transient($failureKey);
         }
     }
 
-    private function challengeFailureStorageKey(string $challengeToken): string
+    /** @param array<string,mixed> $payload A decrypted challenge. */
+    private function challengeFailureStorageKey(array $payload): string
     {
-        $hash = hash_hmac('sha256', trim($challengeToken), $this->secret());
+        $identity = implode('|', [(string) ($payload['sub'] ?? ''), (string) ($payload['nonce'] ?? ''), (string) ($payload['exp'] ?? '')]);
+        $hash = hash_hmac('sha256', $identity, $this->secret());
         return 'cliniko_patient_access_fail_' . substr($hash, 0, 32);
     }
 
@@ -321,10 +373,21 @@ class PatientAccessTokenService
         return $this->buildMagicLinkUrl($returnUrl, $token, $extraParams, true);
     }
 
+    public function buildRebookingLink(string $url, string $token): string
+    {
+        return $this->buildMagicLinkUrl($url, $token, [], true, self::REBOOKING_FRAGMENT_KEY);
+    }
+
     /**
      * @param array<string,scalar|null> $extraParams
      */
-    private function buildMagicLinkUrl(string $returnUrl, string $token, array $extraParams, bool $useHash): string
+    private function buildMagicLinkUrl(
+        string $returnUrl,
+        string $token,
+        array $extraParams,
+        bool $useHash,
+        string $fragmentKey = self::HASH_FRAGMENT_KEY
+    ): string
     {
         $base = $this->normalizeReturnUrl($returnUrl);
         if ($token === '') {
@@ -353,7 +416,7 @@ class PatientAccessTokenService
             $params[self::QUERY_PARAM_KEY] = $token;
             unset($params['access_token']);
         } else {
-            $params[self::HASH_FRAGMENT_KEY] = $token;
+            $params[$fragmentKey] = $token;
         }
 
         foreach ($extraParams as $key => $value) {
@@ -423,39 +486,6 @@ class PatientAccessTokenService
     }
 
     /**
-     * @param array<string,mixed> $payload
-     */
-    private function signPayload(array $payload): string
-    {
-        $json = json_encode($payload, JSON_UNESCAPED_SLASHES);
-        if (!is_string($json)) {
-            return '';
-        }
-
-        $signature = hash_hmac('sha256', $json, $this->secret());
-        return $this->base64UrlEncode($json) . '.' . $signature;
-    }
-
-    /**
-     * @return array{0:?string,1:?string}
-     */
-    private function splitSignedToken(string $token): array
-    {
-        $parts = explode('.', trim($token), 2);
-        if (count($parts) !== 2) {
-            return [null, null];
-        }
-
-        $payloadJson = $this->base64UrlDecode($parts[0]);
-        $signature = trim((string) $parts[1]);
-        if ($payloadJson === null || $signature === '') {
-            return [null, null];
-        }
-
-        return [$payloadJson, $signature];
-    }
-
-    /**
      * @param array<int|string,mixed> $patientIds
      * @param array<string,mixed> $latestContext
      * @param array<string,mixed> $extraClaims
@@ -494,6 +524,11 @@ class PatientAccessTokenService
             ],
             $extraClaims
         );
+        if ($scope === 'patient-access-code') {
+            $payload['pad'] = '';
+            $length = strlen((string) json_encode($payload, JSON_UNESCAPED_SLASHES));
+            $payload['pad'] = str_repeat('.', (int) (ceil($length / self::CHALLENGE_PADDING) * self::CHALLENGE_PADDING) - $length);
+        }
 
         return $this->encryptPayload($payload);
     }
@@ -668,8 +703,11 @@ class PatientAccessTokenService
             return null;
         }
 
-        $decoded = $this->base64UrlDecode(trim($token));
-        if ($decoded === null || $decoded === '') {
+        $token = trim($token);
+        $decoded = $this->base64UrlDecode($token);
+        // Reject any other spelling of the same bytes (spaces, padding, unused bits),
+        // so a token has exactly one form for rate limits and failure counts.
+        if ($decoded === null || $decoded === '' || !hash_equals($this->base64UrlEncode($decoded), $token)) {
             return null;
         }
 

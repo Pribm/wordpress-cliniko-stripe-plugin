@@ -1,32 +1,24 @@
-document.addEventListener("DOMContentLoaded", function () {
-  if (typeof IMask === 'undefined') return;
+const clinikoInputMasks = new Map([
+  ["patient[phone]", "0000 000 000"],
+  ["patient[post_code]", "0000"],
+  ["patient[medicare]", "0000 00000 0"],
+  ["patient[medicare_reference_number]", "0"],
+]);
+const clinikoMaskedInputs = new WeakSet();
 
-  // Phone (AU)
-  const phoneInput = document.querySelector('input[name="patient[phone]"]');
-  if (phoneInput) {
-    IMask(phoneInput, { mask: '0000 000 000' });
+document.addEventListener("focusin", async ({ target }) => {
+  if (target.tagName !== "INPUT" || clinikoMaskedInputs.has(target)) return;
+  const mask = clinikoInputMasks.get(target.name);
+  if (!mask) return;
+
+  clinikoMaskedInputs.add(target);
+  try {
+    if (typeof window.IMask !== "function") {
+      await loadClinikoFormScript("https://unpkg.com/imask");
+    }
+    if (target.isConnected) window.IMask(target, { mask });
+  } catch (error) {
+    clinikoMaskedInputs.delete(target);
+    console.error("Could not load the Cliniko input masks:", error);
   }
-
-  // Postcode
-  const postcodeInput = document.querySelector('input[name="patient[post_code]"]');
-  if (postcodeInput) {
-    IMask(postcodeInput, { mask: '0000' });
-  }
-
-  // Medicare number (display as 1234 56789 0; 10 digits total)
-  const medicareInput = document.querySelector('input[name="patient[medicare]"]');
-  if (medicareInput) {
-    IMask(medicareInput, {
-      // 10 digits shown as 4 + 5 + 1 with spaces
-      mask: '0000 00000 0'
-    });
-  }
-
-  // ➕ Medicare reference (single digit)
-  const medicareRefInput = document.querySelector('input[name="patient[medicare_reference_number]"]');
-  if (medicareRefInput) {
-    IMask(medicareRefInput, { mask: '0' });
-  }
-
-  // Keep the formatted value intact; the backend sanitizer will normalize it.
 });

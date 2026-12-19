@@ -51,7 +51,7 @@ final class Communication extends AbstractModel
         if (in_array($typeCode, [1, 2, 3, 4], true)) $filters[] = 'type_code:=' . $typeCode;
         foreach ($filters as $filter) $query .= '&q%5B%5D=' . rawurlencode($filter);
         $api = $client ?: (function_exists('cliniko_dashboard_client')
-            ? cliniko_dashboard_client(null, 15)
+            ? cliniko_dashboard_client(null, 60)
             : Client::getInstance());
         $response = $api->get('communications?' . $query);
         if (!$response->isSuccessful() || !is_array($response->data)) {

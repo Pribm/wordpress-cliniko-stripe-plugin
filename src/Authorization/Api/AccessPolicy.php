@@ -20,6 +20,9 @@ if (!defined('ABSPATH')) exit;
 
 final class AccessPolicy
 {
+    /** Bearer requests also have their own patient/application budget, so the shared IP only needs a flood ceiling. */
+    private const BEARER_IP_LIMIT_MULTIPLIER = 20;
+
     private ApiRateLimiter $limiter;
     private VerifiedPatientPolicy $patients;
     public function __construct(?ApiRateLimiter $limiter = null, ?VerifiedPatientPolicy $patients = null)
@@ -42,7 +45,9 @@ final class AccessPolicy
         if ($port) $site .= ':' . $port;
         if ($origin !== '' && $origin !== $site && !ApiSettings::browserOriginAllowed($origin)) return self::deny('origin_denied', 'This browser origin is not allowed.', 403);
         $limit = $request->get_method() === 'GET' ? $settings['read_limit'] : $settings['write_limit'];
-        if (!$this->limiter->consume('ip:' . ApiRateLimiter::remoteAddress(), $request->get_method() === 'GET' ? 'read' : 'write', (int) $limit)) return self::deny('rate_limited', 'Request limit reached. Please try again later.', 429);
+        $hasBearer = $endpoint['group'] !== 'authentication' && trim((string) $request->get_header('authorization')) !== '';
+        $ipLimit = (int) $limit * ($hasBearer ? self::BEARER_IP_LIMIT_MULTIPLIER : 1);
+        if (!$this->limiter->consume(($hasBearer ? 'bearer-ip:' : 'ip:') . ApiRateLimiter::remoteAddress(), $request->get_method() === 'GET' ? 'read' : 'write', $ipLimit)) return self::deny('rate_limited', 'Request limit reached. Please try again later.', 429);
         if ($endpoint['group'] === 'authentication') {
             if (!$this->limiter->consume('auth-ip:' . ApiRateLimiter::remoteAddress(), 'authentication', 20)) return self::deny('rate_limited', 'Too many sign-in requests. Try again later.', 429);
             // Credentials/challenge/refresh proof are checked by the authentication operation itself.
@@ -72,7 +77,10 @@ final class AccessPolicy
             }
             if ($endpoint['scope'] !== '' && !in_array($endpoint['scope'], $scopes, true)) return self::deny('insufficient_scope', 'The token does not grant this operation.', 403);
             $request->set_param('_cliniko_api_scopes', $scopes);
-            if (!$this->limiter->consume('client:' . $client['id'], $request->get_method() === 'GET' ? 'read' : 'write', (int) $limit)) return self::deny('rate_limited', 'Application request limit reached.', 429);
+            // Signed-in patients each get their own budget. One mobile app serves
+            // every patient, so an app-wide limit would stop unrelated bookings.
+            $budget = 'client:' . $client['id'] . ($userId > 0 ? ':user:' . $userId : '');
+            if (!$this->limiter->consume($budget, $request->get_method() === 'GET' ? 'read' : 'write', (int) $limit)) return self::deny('rate_limited', 'Application request limit reached.', 429);
             $request->set_param('_cliniko_api_client', $client['id']);
             ApiClients::touch($client['id']);
         }

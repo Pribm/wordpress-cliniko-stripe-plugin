@@ -3,10 +3,12 @@
 namespace App\Service;
 
 use App\Exception\ApiException;
+use App\Model\AppointmentType;
 use App\Model\Attendee;
 use App\Model\Booking;
 use App\Model\Patient;
 use App\Model\PatientForm;
+use App\Widgets\ClinikoForm\RebookingDestinations;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -17,18 +19,26 @@ class PatientAccessService
     private const DEFAULT_HISTORY_LIMIT = 5;
     private const MAX_HISTORY_LIMIT = 10;
     private const MAX_PATIENT_MATCHES = 5;
+    private const MAX_SHARED_EMAIL_MATCHES = 100;
 
     private NotificationService $notifications;
     private PatientAccessTokenService $tokens;
     private PatientAccessRequestStateService $requestStates;
     private PatientAccessRequestLookupCacheService $requestLookupCache;
+    private float $minimumReplySeconds;
 
+    /**
+     * @param float|null $minimumReplySeconds Shortest time a code request may take when the
+     *        server cannot send the reply before the lookup. Defaults to 3 seconds outside the CLI.
+     */
     public function __construct(
         ?NotificationService $notifications = null,
         ?PatientAccessTokenService $tokens = null,
         ?PatientAccessRequestStateService $requestStates = null,
-        ?PatientAccessRequestLookupCacheService $requestLookupCache = null
+        ?PatientAccessRequestLookupCacheService $requestLookupCache = null,
+        ?float $minimumReplySeconds = null
     ) {
+        $this->minimumReplySeconds = max(0.0, $minimumReplySeconds ?? (PHP_SAPI === 'cli' ? 0.0 : 3.0));
         $this->notifications = $notifications ?: new NotificationService();
         $this->tokens = $tokens ?: new PatientAccessTokenService();
         $this->requestStates = $requestStates ?: new PatientAccessRequestStateService();
@@ -44,6 +54,8 @@ class PatientAccessService
         $email = $this->tokens->normalizeEmail((string) ($body['email'] ?? ''));
         $appointmentTypeId = trim((string) ($body['appointment_type_id'] ?? $body['module_id'] ?? ''));
         $returnUrl = trim((string) ($body['return_url'] ?? ''));
+        // Selects that booking page's email wording. It is read from the saved page, never from the request.
+        $pageId = max(0, (int) ($body['page_id'] ?? 0));
         // Caller-selected correlation IDs must never receive patient bearer tokens.
 
         if ($email === '' || (function_exists('is_email') && !is_email($email))) {
@@ -54,6 +66,11 @@ class PatientAccessService
             ];
         }
 
+        $startedAt = microtime(true);
+        if (($body['flow'] ?? '') === 'rebooking') {
+            return $this->requestRebookingCode($email, $startedAt, $pageId);
+        }
+
         if ($appointmentTypeId === '') {
             return [
                 'ok' => false,
@@ -62,6 +79,32 @@ class PatientAccessService
             ];
         }
 
+        // The challenge is issued before anything is looked up, and verifyAccessCode() looks the
+        // patient up again. The reply cannot then reveal who is a patient or what they booked.
+        $challenge = $this->tokens->issueChallenge($email, $appointmentTypeId, [str_repeat('0', 20)]);
+        if ($challenge['challenge_token'] === '') {
+            return [
+                'ok' => false,
+                'status' => 500,
+                'message' => 'Verification is temporarily unavailable.',
+            ];
+        }
+
+        return $this->replyBeforeWork(
+            $startedAt,
+            $this->requestAccessCodeSent((string) $challenge['challenge_token'], (int) $challenge['expires_in']),
+            fn (): ?array => $this->sendAccessCodeEmail($email, $appointmentTypeId, $returnUrl, $challenge, $pageId)
+        );
+    }
+
+    /**
+     * Emails the code and magic link when the email has a completed booking of this type.
+     *
+     * @param array{challenge_token:string,code:string,expires_in:int} $challenge
+     * @return array<string,mixed>|null An error reply, or null.
+     */
+    private function sendAccessCodeEmail(string $email, string $appointmentTypeId, string $returnUrl, array $challenge, int $pageId): ?array
+    {
         $client = cliniko_client(false);
         $lookup = $this->resolveRequestLookup($email, $client, $appointmentTypeId);
         if (!$lookup['ok']) {
@@ -75,77 +118,117 @@ class PatientAccessService
         }
 
         $patientIds = $lookup['patient_ids'];
-        if (empty($patientIds)) {
+        $latestBookingContext = $lookup['latest_booking_context'];
+        if (empty($patientIds) || $latestBookingContext === null) {
+            return null;
+        }
+
+        $owners = $this->findPatientIdsByEmailWithStatus($email, $client, true);
+        if (!$owners['ok']) {
+            error_log('[PatientAccessService] Patient access lookup failed: ' . (string) $owners['error']);
+
             return [
                 'ok' => false,
-                'status' => 404,
-                'message' => 'No patient record was found for that email address.',
+                'status' => 503,
+                'message' => 'We could not check your completed bookings right now. Please try again.',
             ];
         }
 
-        $latestBookingContext = $lookup['latest_booking_context'];
-        if ($latestBookingContext === null) {
-            return [
-                'ok' => false,
-                'status' => 404,
-                'message' => 'No completed booking was found for this appointment type.',
-            ];
+        if (!$this->belongToOnePerson($owners['patients'])) {
+            // This route cannot ask who is booking, so a shared mailbox gets no code or saved details.
+            $template = ReturningPatientEmailTemplate::forPage(ReturningPatientEmailTemplate::SHARED, $pageId);
+            $sent = $this->notifications->sendHtmlEmail(
+                $email,
+                ReturningPatientEmailTemplate::subject($template),
+                ReturningPatientEmailTemplate::render($template)
+            );
+            if (!$sent) {
+                error_log('[PatientAccessService] Could not send a patient access email.');
+            }
+
+            return null;
         }
 
         $accessToken = $this->tokens->issue($email, $appointmentTypeId, $patientIds, $latestBookingContext);
-        $challenge = $this->tokens->issueChallenge($email, $appointmentTypeId, $patientIds, $latestBookingContext);
+        $magicLink = $accessToken !== '' ? $this->tokens->buildMagicHashLink($returnUrl, $accessToken) : '';
 
-        if ($challenge['challenge_token'] === '') {
-            return [
-                'ok' => false,
-                'status' => 500,
-                'message' => 'Verification is temporarily unavailable.',
-            ];
-        }
-
-        $magicLink = '';
-        $requestStateId = '';
-        if ($accessToken !== '') {
-            $magicLink = $this->tokens->buildMagicHashLink($returnUrl, $accessToken);
-        }
-
-        $ttlSeconds = max(1, (int) $challenge['expires_in']);
-        $ttlMinutes = max(1, (int) ceil($ttlSeconds / 60));
-        $linkTtlMinutes = max(1, (int) ceil($this->tokens->ttl() / 60));
         $appointmentLabel = trim((string) ($latestBookingContext['appointment_label'] ?? ''));
-        $code = trim((string) $challenge['code']);
-        $message = $this->buildRequestAccessEmailMessage(
-            $appointmentLabel,
-            $code,
-            $ttlMinutes,
-            $magicLink,
-            $linkTtlMinutes
-        );
-
-        $sent = $this->notifications->sendGenericEmail(
+        $vars = [
+            'appointment_type' => $appointmentLabel,
+            'expires_minutes' => (string) max(1, (int) ceil(max(1, (int) $challenge['expires_in']) / 60)),
+            'link_expires_minutes' => (string) max(1, (int) ceil($this->tokens->ttl() / 60)),
+        ];
+        $template = ReturningPatientEmailTemplate::forPage(ReturningPatientEmailTemplate::ACCESS, $pageId);
+        $sent = $this->notifications->sendHtmlEmail(
             $email,
-            $this->buildRequestAccessEmailSubject($appointmentLabel),
-            $message,
-            'success'
+            ReturningPatientEmailTemplate::subject($template, $vars),
+            ReturningPatientEmailTemplate::render(
+                $template,
+                $vars,
+                trim((string) $challenge['code']),
+                $magicLink !== '' ? [['label' => $appointmentLabel, 'url' => $magicLink]] : []
+            )
         );
-
         if (!$sent) {
-            return [
-                'ok' => false,
-                'status' => 502,
-                'message' => 'We could not send the verification email.',
-            ];
+            // A different reply here would reveal that the email matched.
+            error_log('[PatientAccessService] Could not send a patient access email.');
         }
 
+        return null;
+    }
+
+    /**
+     * Sends the reply before the lookup and email where the server can finish a response early,
+     * so how long a reply takes never depends on whether the email matched. Elsewhere the work
+     * runs now and every reply is held to the same minimum time.
+     *
+     * @param array<string,mixed> $reply
+     * @param callable():(array<string,mixed>|null) $work Returns an error reply, or null.
+     * @return array<string,mixed>
+     */
+    private function replyBeforeWork(float $startedAt, array $reply, callable $work): array
+    {
+        if (PHP_SAPI !== 'cli' && (function_exists('fastcgi_finish_request') || function_exists('litespeed_finish_request'))) {
+            register_shutdown_function(static function () use ($work): void {
+                ignore_user_abort(true);
+                while (ob_get_level() > 0) {
+                    ob_end_flush();
+                }
+                if (function_exists('fastcgi_finish_request')) {
+                    fastcgi_finish_request();
+                } else {
+                    call_user_func('litespeed_finish_request');
+                }
+
+                try {
+                    $work();
+                } catch (\Throwable $e) {
+                    error_log('[PatientAccessService] Patient access email failed: ' . $e->getMessage());
+                }
+            });
+
+            return $reply;
+        }
+
+        $error = $work();
+        $wait = $this->minimumReplySeconds - (microtime(true) - $startedAt);
+        if ($wait > 0) {
+            usleep((int) round($wait * 1000000));
+        }
+
+        return $error ?? $reply;
+    }
+
+    /** @return array<string,mixed> */
+    private function requestAccessCodeSent(string $challengeToken, int $expiresIn): array
+    {
         return [
             'ok' => true,
             'status' => 200,
-            'message' => $magicLink !== ''
-                ? 'We emailed a 6-digit code and a secure link. Use either option to continue.'
-                : 'We emailed a 6-digit code. Enter it below to continue.',
-            'challenge_token' => (string) $challenge['challenge_token'],
-            'expires_in' => max(1, (int) $challenge['expires_in']),
-            'request_id' => $requestStateId,
+            'message' => 'If we found a completed booking of this type for that email, we sent a 6-digit code and a secure link. Check your inbox and spam folder.',
+            'challenge_token' => $challengeToken,
+            'expires_in' => max(1, $expiresIn),
+            'request_id' => '',
         ];
     }
 
@@ -158,46 +241,288 @@ class PatientAccessService
         return $this->requestAccessCode($body);
     }
 
-    private function buildRequestAccessEmailSubject(string $appointmentLabel): string
+    /** @return array<string,mixed> */
+    private function requestRebookingCode(string $email, float $startedAt, int $pageId): array
     {
-        $label = trim((string) preg_replace('/\s+/', ' ', wp_strip_all_tags($appointmentLabel)));
-        return $label !== ''
-            ? sprintf('Your %s access details', $label)
-            : 'Your appointment access details';
-    }
-
-    private function buildRequestAccessEmailMessage(
-        string $appointmentLabel,
-        string $code,
-        int $ttlMinutes,
-        string $magicLink = '',
-        int $linkTtlMinutes = 0
-    ): string {
-        $resolvedLabel = esc_html($appointmentLabel !== '' ? $appointmentLabel : 'appointment');
-        $resolvedCode = esc_html($code);
-        $resolvedCodeTtl = max(1, $ttlMinutes);
-        $resolvedLinkTtl = max(1, $linkTtlMinutes);
-
-        $parts = [
-            "<p style='margin:0 0 14px;font-size:16px;line-height:1.6;color:#1f2937;'>Use the details below to reopen your most recent completed <strong>{$resolvedLabel}</strong> booking.</p>",
-            "<div style='margin:18px 0 0;padding:20px 18px;border-radius:16px;border:1px solid #a7f3d0;background:#ffffff;text-align:center;'>"
-                . "<div style='font-size:12px;font-weight:800;letter-spacing:0.14em;text-transform:uppercase;color:#047857;'>6-digit code</div>"
-                . "<div style='margin-top:12px;font-size:34px;line-height:1.1;font-weight:800;letter-spacing:0.26em;color:#111827;'>{$resolvedCode}</div>"
-                . "<div style='margin-top:10px;font-size:13px;line-height:1.5;color:#4b5563;'>Enter this code on the form. It expires in {$resolvedCodeTtl} " . ($resolvedCodeTtl === 1 ? 'minute' : 'minutes') . ".</div>"
-                . "</div>",
-        ];
-
-        if ($magicLink !== '') {
-            $parts[] = "<div style='margin:16px 0 0;padding:20px 18px;border-radius:16px;border:1px solid #bfdbfe;background:#f8fafc;text-align:center;'>"
-                . "<div style='font-size:14px;font-weight:700;line-height:1.5;color:#0f172a;'>Prefer not to type the code?</div>"
-                . "<div style='margin-top:14px;'><a href='" . esc_url($magicLink) . "' style='display:inline-block;padding:12px 20px;border-radius:999px;background:#047857;color:#ffffff;font-size:15px;font-weight:700;text-decoration:none;'>Open your saved details</a></div>"
-                . "<div style='margin-top:10px;font-size:13px;line-height:1.5;color:#475569;'>This secure link expires in {$resolvedLinkTtl} " . ($resolvedLinkTtl === 1 ? 'minute' : 'minutes') . ".</div>"
-                . "</div>";
+        // The code only proves access to the mailbox. verifyAccessCode() looks the email up again,
+        // and asks who is booking when it belongs to several people.
+        $challenge = $this->tokens->issueChallenge($email, '', [], [], true);
+        if ($challenge['challenge_token'] === '') {
+            return ['ok' => false, 'status' => 500, 'message' => 'Verification is temporarily unavailable.'];
         }
 
-        $parts[] = "<p style='margin:18px 0 0;font-size:13px;line-height:1.6;color:#6b7280;'>If you did not request this email, you can ignore it.</p>";
+        return $this->replyBeforeWork(
+            $startedAt,
+            [
+                'ok' => true,
+                'status' => 200,
+                'message' => 'If we could match your email to a patient record, we sent you a 6-digit code. Check your inbox and spam folder.',
+                'challenge_token' => $challenge['challenge_token'],
+                'expires_in' => $challenge['expires_in'],
+            ],
+            fn (): ?array => $this->sendRebookingCodeEmail($email, $challenge, $pageId)
+        );
+    }
 
-        return implode('', $parts);
+    /**
+     * @param array{challenge_token:string,code:string,expires_in:int} $challenge
+     * @return array<string,mixed>|null An error reply, or null.
+     */
+    private function sendRebookingCodeEmail(string $email, array $challenge, int $pageId): ?array
+    {
+        $lookup = $this->findPatientIdsByEmailWithStatus($email, cliniko_client(false), true);
+        if (!$lookup['ok']) {
+            error_log('[PatientAccessService] Rebooking lookup failed: ' . (string) $lookup['error']);
+            return ['ok' => false, 'status' => 503, 'message' => 'We could not check your bookings right now. Please try again.'];
+        }
+
+        $patientIds = $lookup['patient_ids'];
+        if ($patientIds !== []) {
+            // Booking links open one patient's details, so never send them to a mailbox several people share.
+            $choices = $this->belongToOnePerson($lookup['patients'])
+                ? $this->rebookingChoicesForPatients($email, $patientIds) ?? []
+                : [];
+            $vars = [
+                'expires_minutes' => (string) max(1, (int) ceil($challenge['expires_in'] / 60)),
+                'link_expires_minutes' => (string) max(1, (int) ceil($this->tokens->ttl() / 60)),
+            ];
+            $template = ReturningPatientEmailTemplate::forPage(ReturningPatientEmailTemplate::CODE, $pageId);
+            $links = array_map(static fn (array $choice): array => ['label' => (string) $choice['label'], 'url' => (string) $choice['url']], $choices);
+            $sent = $this->notifications->sendHtmlEmail(
+                $email,
+                ReturningPatientEmailTemplate::subject($template, $vars),
+                ReturningPatientEmailTemplate::render($template, $vars, (string) $challenge['code'], $links)
+            );
+            if (!$sent) {
+                error_log('[PatientAccessService] Could not send a rebooking verification email.');
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Cliniko allows several records per email. Records with the same name and
+     * date of birth are duplicates of one person.
+     *
+     * @param array<int,Patient> $patients
+     */
+    private function belongToOnePerson(array $patients): bool
+    {
+        if (count($patients) < 2) {
+            return true;
+        }
+
+        $identities = array_unique(array_map([$this, 'patientIdentity'], $patients));
+        return count($identities) === 1 && reset($identities) !== '';
+    }
+
+    private function patientIdentity(Patient $patient): string
+    {
+        return $this->identityKey($patient->getFirstName(), $patient->getLastName(), $patient->getDateOfBirth());
+    }
+
+    /** Ignores case, accents, spaces and punctuation. Empty when any part is missing. */
+    private function identityKey(mixed $firstName, mixed $lastName, mixed $dateOfBirth): string
+    {
+        $parts = [];
+        foreach ([$firstName, $lastName] as $name) {
+            $name = is_string($name) ? $name : '';
+            $name = function_exists('remove_accents') ? remove_accents($name) : $name;
+            $name = (string) preg_replace('/[^\p{L}\p{N}]+/u', '', $name);
+            $parts[] = function_exists('mb_strtolower') ? mb_strtolower($name, 'UTF-8') : strtolower($name);
+        }
+        $parts[] = is_string($dateOfBirth) ? PatientSubmissionSanitizer::normalizeDateYmd($dateOfBirth) : '';
+
+        return in_array('', $parts, true) ? '' : implode('|', $parts);
+    }
+
+    /**
+     * Finishes a rebooking verification after the emailed code was accepted.
+     *
+     * @param mixed $identity First name, last name and date of birth, when the patient was asked for them.
+     * @return array<string,mixed>
+     */
+    private function verifyRebookingPatient(string $email, mixed $identity): array
+    {
+        $lookup = $this->findPatientIdsByEmailWithStatus($email, cliniko_client(false), true);
+        if (!$lookup['ok']) {
+            return ['ok' => false, 'status' => 503, 'message' => 'We could not check your bookings right now. Please try again.'];
+        }
+        if ($lookup['patient_ids'] === []) {
+            return ['ok' => false, 'status' => 403, 'message' => 'The verification code is invalid or has expired.'];
+        }
+
+        $patientIds = $lookup['patient_ids'];
+        if (!$this->belongToOnePerson($lookup['patients'])) {
+            if (!is_array($identity)) {
+                return [
+                    'ok' => true,
+                    'status' => 200,
+                    'identity_required' => true,
+                    'message' => 'More than one person uses this email address. Tell us who is booking.',
+                    'choices' => [],
+                ];
+            }
+            if ($this->tokens->identityLocked($email)) {
+                return [
+                    'ok' => false,
+                    'status' => 429,
+                    'reason' => 'identity_locked',
+                    'message' => 'Too many attempts. Please try again in an hour, or continue with this booking.',
+                ];
+            }
+
+            $submitted = $this->identityKey(
+                $identity['first_name'] ?? null,
+                $identity['last_name'] ?? null,
+                $identity['date_of_birth'] ?? null
+            );
+            if ($submitted === '') {
+                return [
+                    'ok' => false,
+                    'status' => 422,
+                    'reason' => 'identity_incomplete',
+                    'message' => 'Enter your first name, last name and date of birth.',
+                ];
+            }
+
+            $patientIds = [];
+            foreach ($lookup['patients'] as $patient) {
+                if ($this->patientIdentity($patient) === $submitted) {
+                    $patientIds[] = trim((string) $patient->getId());
+                }
+            }
+            if ($patientIds === []) {
+                $this->tokens->recordIdentityFailure($email);
+                return [
+                    'ok' => false,
+                    'status' => 403,
+                    'reason' => 'identity_mismatch',
+                    'message' => 'Those details don’t match a patient with this email address. Enter them as you did when you first booked, or continue with this booking.',
+                ];
+            }
+        }
+
+        $choices = $this->rebookingChoicesForPatients($email, $patientIds);
+        return $choices !== null
+            ? ['ok' => true, 'status' => 200, 'choices' => $choices]
+            : ['ok' => false, 'status' => 503, 'message' => 'We could not check your bookings right now. Please try again.'];
+    }
+
+    /**
+     * Lists each appointment type once, using the latest booking across one
+     * person's duplicate records.
+     *
+     * @param array<int,string> $patientIds
+     * @return list<array{appointment_type_id:string,label:string,url:string}>|null
+     */
+    private function rebookingChoicesForPatients(string $email, array $patientIds): ?array
+    {
+        $latest = [];
+        foreach (array_slice($patientIds, 0, self::MAX_PATIENT_MATCHES) as $patientId) {
+            $choices = $this->rebookingChoices($email, $patientId);
+            if ($choices === null) {
+                return null;
+            }
+            foreach ($choices as $choice) {
+                $known = $latest[$choice['appointment_type_id']] ?? null;
+                if ($known === null || strtotime($choice['starts_at']) > strtotime($known['starts_at'])) {
+                    $latest[$choice['appointment_type_id']] = $choice;
+                }
+            }
+        }
+
+        $latest = array_values($latest);
+        usort($latest, static fn (array $a, array $b): int => (int) strtotime($b['starts_at']) <=> (int) strtotime($a['starts_at']));
+        return array_map(static function (array $choice): array {
+            unset($choice['starts_at']);
+            return $choice;
+        }, $latest);
+    }
+
+    /** @return list<array{appointment_type_id:string,label:string,url:string,starts_at:string}>|null */
+    private function rebookingChoices(string $email, string $patientId): ?array
+    {
+        $destinations = [];
+        foreach (array_keys(RebookingDestinations::candidates()) as $typeId) {
+            $pageId = RebookingDestinations::pageId((string) $typeId);
+            $url = $pageId > 0 ? get_permalink($pageId) : false;
+            if ($url) {
+                $destinations[$typeId] = ['page_id' => $pageId, 'url' => $url];
+            }
+        }
+        if ($destinations === []) {
+            return [];
+        }
+
+        $client = cliniko_client(false);
+        $query = 'bookings?per_page=100&sort=starts_at:desc'
+            . '&q[]=' . rawurlencode('patient_ids:~' . $patientId);
+        $choices = [];
+        $nextUrl = $query;
+        $visitedUrls = [];
+        while ($nextUrl !== '' && !isset($visitedUrls[$nextUrl]) && $destinations !== []) {
+            $visitedUrls[$nextUrl] = true;
+            $response = $client->get($nextUrl);
+            if (!$response->isSuccessful()) {
+                error_log('[PatientAccessService] Could not load rebooking history from Cliniko.');
+                return null;
+            }
+
+            foreach ($response->data['bookings'] ?? [] as $row) {
+                if (!is_array($row) || !$this->isEligibleBookingRow($row)) {
+                    continue;
+                }
+                $item = $this->buildHistoryItemFromBookingRow($row);
+                $typeId = $item['appointment_type_id'];
+                $destination = $destinations[$typeId] ?? null;
+                $bookingId = $item['booking_id'];
+                if ($destination === null || $bookingId === '') {
+                    continue;
+                }
+
+                $bookingPatient = $this->extractLinkedResourceId($row['patient']['links']['self'] ?? null)
+                    ?? trim((string) ($row['patient_id'] ?? ''));
+                if ($bookingPatient !== $patientId && ($bookingPatient !== ''
+                    || $this->findEligibleAttendeeRowForBookingAndPatient($bookingId, $patientId, $client) === null)) {
+                    continue;
+                }
+
+                $label = trim((string) ($row['appointment_type_name'] ?? ''));
+                if ($label === '') {
+                    $label = AppointmentType::find($typeId, $client, false)?->getName() ?: 'Previous appointment';
+                }
+                $token = $this->tokens->issueRebookingAccess($email, $patientId, $bookingId, $typeId, $destination['page_id']);
+                if ($token !== '') {
+                    $choices[] = [
+                        'appointment_type_id' => $typeId,
+                        'label' => $label,
+                        'url' => $this->tokens->buildRebookingLink($destination['url'], $token),
+                        'starts_at' => (string) ($row['starts_at'] ?? ''),
+                    ];
+                }
+                unset($destinations[$typeId]);
+            }
+
+            $nextUrl = (string) ($response->data['links']['next'] ?? '');
+        }
+        return $choices;
+    }
+
+    /** @param array<string,mixed> $claims @return array<string,mixed>|null */
+    public function getRebookingPrefill(array $claims, int $pageId): ?array
+    {
+        $typeId = (string) $claims['appointment_type_id'];
+        if ($pageId <= 0 || $pageId !== (int) ($claims['page_id'] ?? 0) || $pageId !== RebookingDestinations::pageId($typeId)) {
+            return null;
+        }
+
+        $prefill = $this->getPrefill((string) $claims['sub'], (string) $claims['latest_booking_id'], $typeId, $claims['patient_ids'], true);
+        if ($prefill !== null) {
+            $prefill['appointment']['status'] = 'booked';
+        }
+        return $prefill;
     }
 
     /**
@@ -239,9 +564,9 @@ class PatientAccessService
         }
 
         $appointmentTypeId = trim((string) ($challengeClaims['appointment_type_id'] ?? ''));
-        $patientIds = $this->tokens->normalizePatientIds(
-            is_array($challengeClaims['patient_ids'] ?? null) ? $challengeClaims['patient_ids'] : []
-        );
+        if (($challengeClaims['rebooking'] ?? false) === true) {
+            return $this->verifyRebookingPatient($email, $body['identity'] ?? null);
+        }
         if ($appointmentTypeId === '') {
             return [
                 'ok' => false,
@@ -250,27 +575,20 @@ class PatientAccessService
             ];
         }
 
-        if (empty($patientIds)) {
-            return [
-                'ok' => false,
-                'status' => 403,
-                'message' => 'The verification code is invalid or has expired.',
-            ];
+        // The challenge names no patient. Look the email up again (cached since the request)
+        // and refuse a mailbox several people share, as the request did.
+        $invalid = ['ok' => false, 'status' => 403, 'message' => 'The verification code is invalid or has expired.'];
+        $client = cliniko_client(false);
+        $lookup = $this->resolveRequestLookup($email, $client, $appointmentTypeId);
+        $owners = $lookup['ok'] ? $this->findPatientIdsByEmailWithStatus($email, $client, true) : null;
+        if (!$lookup['ok'] || $owners === null || !$owners['ok']) {
+            return ['ok' => false, 'status' => 503, 'message' => 'We could not check your completed bookings right now. Please try again.'];
+        }
+        if (empty($lookup['patient_ids']) || $lookup['latest_booking_context'] === null || !$this->belongToOnePerson($owners['patients'])) {
+            return $invalid;
         }
 
-        $accessToken = $this->tokens->issue(
-            $email,
-            $appointmentTypeId,
-            $patientIds,
-            [
-                'booking_id' => (string) ($challengeClaims['latest_booking_id'] ?? ''),
-                'patient_id' => (string) ($challengeClaims['latest_patient_id'] ?? ''),
-                'starts_at' => (string) ($challengeClaims['latest_starts_at'] ?? ''),
-                'appointment_label' => (string) ($challengeClaims['latest_appointment_label'] ?? ''),
-                'practitioner_id' => (string) ($challengeClaims['latest_practitioner_id'] ?? ''),
-                'practitioner_name' => (string) ($challengeClaims['latest_practitioner_name'] ?? ''),
-            ]
-        );
+        $accessToken = $this->tokens->issue($email, $appointmentTypeId, $lookup['patient_ids'], $lookup['latest_booking_context']);
         if ($accessToken === '') {
             return [
                 'ok' => false,
@@ -329,7 +647,8 @@ class PatientAccessService
         string $email,
         string $bookingId,
         string $appointmentTypeId = '',
-        array $patientIds = []
+        array $patientIds = [],
+        bool $rebooking = false
     ): ?array
     {
         $context = $this->loadAuthorizedBookingContext(
@@ -343,12 +662,12 @@ class PatientAccessService
         }
 
         $patientData = $this->fetchPatientData($context['patient_id'], $context['client']);
-        if ($patientData === null) {
+        if ($patientData === null || ($rebooking && $this->tokens->normalizeEmail((string) ($patientData['email'] ?? '')) !== $email)) {
             return null;
         }
 
         $latestForm = $context['attendee_row'] !== null
-            ? $this->fetchLatestPatientFormForAttendeeRow($context['attendee_row'], $context['client'], true)
+            ? $this->fetchLatestPatientFormForAttendeeRow($context['attendee_row'], $context['client'], true, $rebooking)
             : null;
         $patientForms = $latestForm !== null ? [$latestForm] : [];
 
@@ -861,13 +1180,13 @@ class PatientAccessService
     }
 
     /**
-     * @return array{ok:bool,patient_ids:array<int,string>,error:string}
+     * @return array{ok:bool,patient_ids:array<int,string>,patients:array<int,Patient>,error:string}
      */
-    private function findPatientIdsByEmailWithStatus(string $email, $client): array
+    private function findPatientIdsByEmailWithStatus(string $email, $client, bool $requireExactEmail = false): array
     {
         $query = sprintf(
             '?order=desc&sort=updated_at&per_page=%d&q[]=%s',
-            self::MAX_PATIENT_MATCHES,
+            $requireExactEmail ? self::MAX_SHARED_EMAIL_MATCHES : self::MAX_PATIENT_MATCHES,
             rawurlencode('email:=' . $email)
         );
 
@@ -877,9 +1196,17 @@ class PatientAccessService
             return [
                 'ok' => false,
                 'patient_ids' => [],
+                'patients' => [],
                 'error' => $e->getMessage(),
             ];
         }
+
+        if ($requireExactEmail) {
+            $patients = array_filter($patients, fn (Patient $patient): bool => !$patient->isArchived()
+                && $this->tokens->normalizeEmail((string) $patient->getEmail()) === $email);
+        }
+
+        $patients = $this->dedupePatients($patients);
 
         return [
             'ok' => true,
@@ -887,8 +1214,9 @@ class PatientAccessService
                 static function (Patient $patient): string {
                     return trim((string) $patient->getId());
                 },
-                $this->dedupePatients($patients)
+                $patients
             ))),
+            'patients' => $patients,
             'error' => '',
         ];
     }
@@ -1618,16 +1946,16 @@ class PatientAccessService
     /**
      * @return array<string,mixed>|null
      */
-    private function fetchLatestPatientFormForAttendeeRow(array $attendeeRow, $client, bool $includeContent): ?array
+    private function fetchLatestPatientFormForAttendeeRow(array $attendeeRow, $client, bool $includeContent, bool $completedOnly = false): ?array
     {
-        $result = $this->fetchLatestPatientFormForAttendeeRowWithStatus($attendeeRow, $client, $includeContent);
+        $result = $this->fetchLatestPatientFormForAttendeeRowWithStatus($attendeeRow, $client, $includeContent, $completedOnly);
         return $result['ok'] ? $result['form'] : null;
     }
 
     /**
      * @return array{ok:bool,form:?array<string,mixed>,error:string}
      */
-    private function fetchLatestPatientFormForAttendeeRowWithStatus(array $attendeeRow, $client, bool $includeContent): array
+    private function fetchLatestPatientFormForAttendeeRowWithStatus(array $attendeeRow, $client, bool $includeContent, bool $completedOnly = false): array
     {
         $link = $this->extractLinkedResourceUrl($attendeeRow['patient_forms']['links']['self'] ?? null);
         if ($link === '') {
@@ -1641,7 +1969,7 @@ class PatientAccessService
         $response = $client->get($this->withCollectionQuery($link, [
             'order' => 'desc',
             'sort' => 'updated_at',
-            'per_page' => '1',
+            'per_page' => $completedOnly ? '100' : '1',
         ]));
         if (!$response->isSuccessful()) {
             return [
@@ -1652,6 +1980,9 @@ class PatientAccessService
         }
 
         $rows = is_array($response->data['patient_forms'] ?? null) ? $response->data['patient_forms'] : [];
+        if ($completedOnly) {
+            $rows = array_values(array_filter($rows, static fn (array $row): bool => !empty($row['completed_at']) && empty($row['archived_at'])));
+        }
         if (empty($rows)) {
             return [
                 'ok' => true,
@@ -1666,8 +1997,8 @@ class PatientAccessService
             return $bTs <=> $aTs;
         });
 
-        $row = is_array($rows[0] ?? null) ? $rows[0] : null;
-        if ($row === null) {
+        $row = reset($rows);
+        if (!is_array($row)) {
             return [
                 'ok' => true,
                 'form' => null,

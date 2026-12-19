@@ -17,6 +17,7 @@ use App\Admin\Modules\AccountBuilders\Dashboard\PatientAttachmentsModule;
 use App\Admin\Modules\AccountBuilders\Dashboard\PatientCommunicationsModule;
 use App\Admin\Modules\Settings\PatientSyncSettings;
 use App\Admin\Modules\AccountBuilders\Emails\PatientVerificationEmails;
+use App\Admin\Modules\AccountBuilders\Emails\ReturningPatientEmails;
 use App\Admin\Modules\PatientBookingForms;
 use App\Admin\Modules\AccountBuilders\Shortcodes\ShortcodeCatalog;
 use App\Admin\Modules\Settings\Settings;
@@ -94,6 +95,7 @@ class PluginFacade
         PatientVerificationConfirmation::init();
         PatientSyncSettings::init();
         PatientVerificationEmails::init();
+        ReturningPatientEmails::init();
         PatientBookingForms::init();
         Tools::init();
         Debug::init();
