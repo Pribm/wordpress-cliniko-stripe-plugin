@@ -12,10 +12,10 @@ jobs:
   api-tests:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: shivammathur/setup-php@v2
         with:
-          php-version: '8.1'
+          php-version: '8.3'
       - run: composer install --prefer-dist --no-interaction
       - name: Authorization, contracts and dashboard
         run: php tests/managed_api_test.php

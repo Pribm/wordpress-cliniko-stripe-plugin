@@ -10,6 +10,14 @@
 
 ## [Unreleased]
 
+## [2.4.1] - 2026-12-19
+
+### Fixed
+- Updated GrumPHP to the maintained 2.25+ release line so Composer can resolve it without allowing the vulnerable 1.x version.
+
+### Changed
+- Updated GitHub Actions checkout steps to v7 to use the supported Node.js 24 runtime.
+
 ## [2.4.0] - 2026-12-19
 
 ### Security

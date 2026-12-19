@@ -32,7 +32,7 @@
         "php-stubs/wordpress-stubs": "^6.8",
         "phpstan/phpstan": "^2.1",
         "arifpavel/elementor-stubs": "^3.1",
-        "phpro/grumphp": "^1.16"
+        "phpro/grumphp": "^2.25"
     },
     "config": {
         "allow-plugins": {
