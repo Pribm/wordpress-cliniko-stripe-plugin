@@ -10,6 +10,11 @@
 
 ## [Unreleased]
 
+## [2.4.2] - 2026-12-21
+
+### Fixed
+- Improved the returning-patient screen on mobile with better card sizing, touch targets, loading placement, and scroll positioning between steps.
+
 ## [2.4.1] - 2026-12-19
 
 ### Fixed

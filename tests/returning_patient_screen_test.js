@@ -20,6 +20,8 @@ function element() {
     attributes: {},
     setAttribute(name, value) { this.attributes[name] = String(value); },
     getAttribute(name) { return this.attributes[name] ?? null; },
+    hasAttribute(name) { return name in this.attributes; },
+    getBoundingClientRect: () => ({ top: 0 }),
     addEventListener: (name, callback) => { events[name] = callback; },
     click: () => events.click(),
     append(...children) { this.children.push(...children); },
@@ -63,6 +65,10 @@ function screen({ type = "Telehealth", hash = "", prefill, setup } = {}) {
     location: new URL(`https://example.test/${type.toLowerCase()}/${hash}`),
     history: { replaceState: (_state, _title, url) => { window.location = new URL(url); } },
     requestAnimationFrame: (callback) => callback(),
+    scrollY: 0,
+    scrolls: [],
+    scrollTo(options) { this.scrolls.push(options.top); this.scrollY = options.top; },
+    getComputedStyle: () => ({ marginTop: "0px" }),
     setTimeout: (callback) => timers.push(callback),
     addEventListener: (event, callback) => { listeners[event] = callback; },
     formHandlerData: {
@@ -129,7 +135,11 @@ function screen({ type = "Telehealth", hash = "", prefill, setup } = {}) {
   const origin = screen();
   await tick();
   assert.equal(origin.find("title").textContent, "Welcome to booking");
+  // The patient scrolled 600px down the page; the screen starts at the top of the page.
+  origin.window.scrollY = 600;
+  origin.root.getBoundingClientRect = () => ({ top: -origin.window.scrollY });
   origin.find("no").click();
+  assert.deepEqual(origin.window.scrolls, [0], "a new step starts at the top of the screen");
   origin.find("email").value = "patient@example.test";
   origin.find("send").click();
   await tick();
