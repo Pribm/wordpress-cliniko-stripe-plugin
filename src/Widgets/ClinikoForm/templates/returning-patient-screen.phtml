@@ -85,6 +85,11 @@
       align-items: center !important;
       justify-content: center !important;
       padding: var(--es-hpr-screen-padding) !important;
+      /* A container taller than the visible area (for example 100vh below a fixed navbar)
+         keeps its extra height as bottom space, so the card is centred in what the patient
+         can see and a tall card starts below the navbar instead of being pushed under it. */
+      padding-bottom: calc(var(--es-hpr-screen-padding) + max(0px, var(--es-hpr-container-min-height) - (100vh - var(--es-hpr-navbar-height)))) !important;
+      padding-bottom: calc(var(--es-hpr-screen-padding) + max(0px, var(--es-hpr-container-min-height) - (100dvh - var(--es-hpr-navbar-height)))) !important;
       overflow-y: auto;
 
       background: var(--form-bg, #ffffff);
@@ -96,8 +101,7 @@
       display: grid;
       width: min(100%, 760px);
       max-width: 760px;
-      transform: translateY(calc(var(--es-hpr-center-offset) + min(0px, calc((100vh - var(--es-hpr-navbar-height) - var(--es-hpr-container-min-height)) / 2)))) !important;
-      transform: translateY(calc(var(--es-hpr-center-offset) + min(0px, calc((100dvh - var(--es-hpr-navbar-height) - var(--es-hpr-container-min-height)) / 2)))) !important;
+      transform: translateY(var(--es-hpr-center-offset)) !important;
       border: 1px solid rgba(0, 0, 0, 0.08);
       border-radius: 16px;
       background: var(--es-hpr-card-background, #ffffff);
@@ -109,6 +113,15 @@
       display: grid;
       gap: var(--es-hpr-gap, 18px);
       padding: clamp(18px, 3vw, 22px);
+    }
+
+    /* Grid items default to their content's minimum width; a long label or address
+       would otherwise make the whole card wider than a phone screen. */
+    .es-hpr-widget > .es-hpr-card,
+    .es-hpr-body > *,
+    .es-hpr-view > *,
+    .es-hpr-actions > * {
+      min-width: 0;
     }
 
     .es-hpr-head {
@@ -248,6 +261,8 @@
 
     .es-hpr-input {
       width: 100%;
+      max-width: 100%;
+      box-sizing: border-box;
       min-height: 44px;
       padding: 10px 48px 10px 12px;
       border: 1px solid var(--es-hpr-border);
@@ -264,7 +279,12 @@
 
     .es-hpr-btn {
       min-height: 44px;
+      height: auto;
       padding: 12px 18px;
+      /* Themes often set buttons to nowrap; long appointment names must wrap instead. */
+      white-space: normal;
+      overflow-wrap: anywhere;
+      line-height: 1.3;
       border-radius: var(--btn-radius, 12px);
       border: 1px solid var(--es-hpr-accent);
       background: var(--es-hpr-surface);
@@ -377,6 +397,30 @@
 
     .es-hpr-view.is-active {
       display: grid;
+    }
+
+    /* Loading: the skeleton covers the screen below the navbar, centred, wherever the
+       page was scrolled. The card's transform would trap a fixed child, so drop it here. */
+    html body .es-hpr-widget.es-hpr-shell[data-es-hpr-stage="loading"]:not([data-es-hpr-editor]) > .es-hpr-card {
+      transform: none !important;
+    }
+
+    .es-hpr-widget[data-es-hpr-stage="loading"]:not([data-es-hpr-editor]) .es-hpr-view[data-es-hpr-view="loading"].is-active {
+      position: fixed;
+      top: var(--es-hpr-navbar-height);
+      right: 0;
+      bottom: 0;
+      left: 0;
+      z-index: 5;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: var(--es-hpr-screen-padding);
+      background: var(--form-bg, #ffffff);
+    }
+
+    .es-hpr-widget[data-es-hpr-stage="loading"]:not([data-es-hpr-editor]) .es-hpr-loading {
+      width: min(100%, 520px);
     }
 
     .es-hpr-widget[hidden], .es-hpr-widget [hidden] {
@@ -580,9 +624,6 @@
 
     .es-hpr-widget[data-es-hpr-stage="choices"] [data-es-hpr-continue] {
       width: 100%;
-      height: auto;
-      white-space: normal;
-      line-height: 1.35;
     }
 
     .es-hpr-loading {
@@ -1626,6 +1667,52 @@
       .es-hpr-prompt-title {
         font-size: 24px;
       }
+
+      /* Review on phones: flat on the page, no card frame. */
+      html body .es-hpr-widget.es-hpr-shell[data-es-hpr-stage="preview"] > .es-hpr-card {
+        border: 0 !important;
+        border-radius: 0 !important;
+        background: transparent !important;
+        box-shadow: none !important;
+      }
+
+      html body .es-hpr-widget.es-hpr-shell[data-es-hpr-stage="preview"] .es-hpr-body {
+        padding: 8px 2px 24px !important;
+      }
+
+      /* 16px stops iPhones zooming the page when a field is tapped. */
+      .es-hpr-input,
+      .es-hpr-edit-panel .es-textInput,
+      .es-hpr-edit-panel .es-textarea,
+      .es-hpr-edit-panel select {
+        font-size: 16px;
+      }
+    }
+
+    /* Small text actions keep their look but get a finger-sized tap area. */
+    @media (pointer: coarse) {
+      .es-hpr-edit-toggle {
+        min-height: 44px;
+        margin: -12px 0;
+        padding: 0 0 0 16px;
+      }
+
+      /* "Back" sits on the left, so its extra tap area goes to the right. */
+      .es-hpr-edit-toggle[data-es-hpr-back-to-patient] {
+        padding: 0 16px 0 0;
+      }
+
+      .es-hpr-preview-head .es-hpr-btn {
+        justify-self: start;
+        min-height: 44px;
+        margin: -10px 0;
+      }
+
+      .es-hpr-help-trigger::after {
+        content: "";
+        position: absolute;
+        inset: -8px;
+      }
     }
 
     /* Desktop: >= 1025px */
@@ -2661,7 +2748,18 @@
           refs.status.appendChild(content);
         }
 
+        // Brings the top of the screen into view below the fixed navbar after each step,
+        // so a patient who tapped a button at the bottom starts the next step at its top.
+        function scrollScreenToTop() {
+          if (root.hidden || root.hasAttribute("data-es-hpr-editor")) return;
+          root.scrollTop = 0;
+          const navbar = parseFloat(window.getComputedStyle(root).marginTop) || 0;
+          const top = Math.max(0, root.getBoundingClientRect().top + window.scrollY - navbar);
+          if (Math.abs(window.scrollY - top) > 1) window.scrollTo({ top, behavior: "auto" });
+        }
+
         function setStage(stage) {
+          const changed = state.stage !== stage;
           state.stage = stage;
           root.dataset.esHprStage = stage;
           announceStage();
@@ -2687,14 +2785,16 @@
             refs.promptDescription.hidden = !helperText;
           }
 
+          if (changed) scrollScreenToTop();
+          const focus = (element) => window.requestAnimationFrame(() => element && element.focus({ preventScroll: true }));
           if (stage === "email") {
-            window.requestAnimationFrame(() => refs.emailInput && refs.emailInput.focus());
+            focus(refs.emailInput);
           } else if (stage === "code") {
-            window.requestAnimationFrame(() => refs.codeInput && refs.codeInput.focus());
+            focus(refs.codeInput);
           } else if (stage === "identity") {
-            window.requestAnimationFrame(() => refs.firstNameInput.focus());
+            focus(refs.firstNameInput);
           } else if (stage === "choices" || stage === "preview") {
-            window.requestAnimationFrame(() => refs.title.focus());
+            focus(refs.title);
           }
         }
 
@@ -2776,6 +2876,8 @@
         }
 
         function setWidgetVisible(visible) {
+          // Leaving this screen for the booking form: start the form at the top of the page.
+          if (!visible && !root.hidden && !root.hasAttribute("data-es-hpr-editor")) window.scrollTo({ top: 0, behavior: "auto" });
           root.hidden = !visible;
           setConfiguredContainerVisibility(visible);
           announceStage();
@@ -4655,9 +4757,6 @@
           applyPreviewConditionals();
 
           const useAnotherEmailBtn = refs.preview.querySelector("[data-es-hpr-use-another-email]");
-          const patientStep = refs.preview.querySelector('[data-es-hpr-preview-step="patient"]');
-          const medicalStep = refs.preview.querySelector('[data-es-hpr-preview-step="medical"]');
-          const consentStep = refs.preview.querySelector('[data-es-hpr-preview-step="consent"]');
           const confirmPatientBtn = refs.preview.querySelector("[data-es-hpr-confirm-patient]");
           const confirmConsentBtn = refs.preview.querySelector("[data-es-hpr-confirm-consent]");
           const backToPatientBtn = refs.preview.querySelector("[data-es-hpr-back-to-patient]");
@@ -4688,11 +4787,7 @@
           if (confirmPatientBtn) {
             confirmPatientBtn.addEventListener("click", () => {
               showPreviewStep("medical");
-              window.requestAnimationFrame(() => {
-                if (medicalStep) {
-                  medicalStep.scrollIntoView({ behavior: "smooth", block: "start" });
-                }
-              });
+              scrollScreenToTop();
             });
           }
 
@@ -4705,22 +4800,14 @@
           if (backToPatientBtn) {
             backToPatientBtn.addEventListener("click", () => {
               showPreviewStep("patient");
-              window.requestAnimationFrame(() => {
-                if (patientStep) {
-                  patientStep.scrollIntoView({ behavior: "smooth", block: "start" });
-                }
-              });
+              scrollScreenToTop();
             });
           }
 
           if (backToMedicalBtn) {
             backToMedicalBtn.addEventListener("click", () => {
               showPreviewStep("medical");
-              window.requestAnimationFrame(() => {
-                if (medicalStep) {
-                  medicalStep.scrollIntoView({ behavior: "smooth", block: "start" });
-                }
-              });
+              scrollScreenToTop();
             });
           }
 
@@ -4732,11 +4819,7 @@
                 }
 
                 showPreviewStep("consent");
-                window.requestAnimationFrame(() => {
-                  if (consentStep) {
-                    consentStep.scrollIntoView({ behavior: "smooth", block: "start" });
-                  }
-                });
+                scrollScreenToTop();
                 return;
               }
 
